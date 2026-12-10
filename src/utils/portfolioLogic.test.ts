@@ -344,5 +344,71 @@ test('computeSectionReadingProgress tracks depth cleanly from 0% to 100% across 
   );
 });
 
+test('sanitizeDesignCategories and sanitizeVisibleSections preserve order, deduplicate, and enforce invariants', async () => {
+  const {
+    sanitizeDesignCategories,
+    sanitizeDesignProjectPayload,
+    sanitizeVisibleSections,
+  } = await import('./cmsUtils');
+
+  const categories = sanitizeDesignCategories([
+    'Packaging & 3D Mockups',
+    'Brand Identity',
+    'All Projects',
+    'packaging & 3d mockups',
+    '   ',
+    'Social Carousels',
+  ]);
+  assert.deepEqual(categories, [
+    'Packaging & 3D Mockups',
+    'Brand Identity',
+    'Social Carousels',
+  ]);
+
+  const fallbackCategories = sanitizeDesignCategories([]);
+  assert.ok(fallbackCategories.length >= 4);
+
+  const customCategoryProject = sanitizeDesignProjectPayload({
+    title: 'Verve 3D Bottle Render',
+    subtitle: 'Botanical D2C packaging',
+    category: 'Packaging & 3D Mockups',
+    year: '2026',
+    client: 'Verve Botanics',
+    imageUrl: '/sample1.jpg',
+    aspectClass: 'aspect-[4/3]',
+    palette: [],
+    tools: ['Photoshop'],
+    rationale: 'Tactile lighting',
+    deliverables: '3D Packshots',
+  });
+  assert.equal(customCategoryProject.category, 'Packaging & 3D Mockups');
+
+  const reorderedSections = sanitizeVisibleSections(['contact', 'design-work', 'ugc-reels']);
+  assert.deepEqual(reorderedSections, ['about', 'contact', 'design-work', 'ugc-reels']);
+
+  const onlyAbout = sanitizeVisibleSections(['about']);
+  assert.deepEqual(onlyAbout, ['about']);
+
+  const withBeforeImage = sanitizeDesignProjectPayload({
+    title: 'Color Grade Retouch',
+    subtitle: 'Before & After study',
+    category: 'AI Visuals & Portraits',
+    year: '2026',
+    client: 'Studio',
+    imageUrl: '/after.jpg',
+    beforeImageUrl: 'https://drive.google.com/file/d/1TNHf881kvCehLJe6yqZWiRTVq7bGSHRv/view',
+    aspectClass: 'aspect-[3/4]',
+    palette: [],
+    tools: ['Photoshop'],
+    rationale: 'Skin tone & specular highlights',
+    deliverables: '16-bit TIFF',
+  });
+  assert.equal(
+    withBeforeImage.beforeImageUrl,
+    'https://lh3.googleusercontent.com/d/1TNHf881kvCehLJe6yqZWiRTVq7bGSHRv=s0',
+  );
+});
+
+
 
 

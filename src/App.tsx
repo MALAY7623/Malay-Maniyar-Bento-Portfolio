@@ -15,6 +15,7 @@ import {
 } from './data/portfolioData';
 import { auth, ensureFreshAdminToken, isAuthorizedAdminUser, signOutAdmin } from './lib/firebase';
 import {
+  saveDesignProject,
   saveSiteConfig,
   subscribeCapabilities,
   subscribeCustomSections,
@@ -276,6 +277,33 @@ export default function App() {
     setThemeMode((prev) => toggleThemeMode(prev));
   }, []);
 
+  const activeVisibleSections = useMemo<NavSectionId[]>(() => {
+    const raw = siteConfig.visibleSections;
+    if (!Array.isArray(raw) || raw.length === 0) {
+      return TRACKED_SECTIONS;
+    }
+    const ordered: NavSectionId[] = ['about'];
+    for (const id of raw) {
+      if (id !== 'about' && TRACKED_SECTIONS.includes(id) && !ordered.includes(id)) {
+        ordered.push(id);
+      }
+    }
+    return ordered;
+  }, [siteConfig.visibleSections]);
+
+  // Release programmatic scroll lock early if the user manually scrolls via wheel or touch
+  useEffect(() => {
+    const unlockOnManualInput = () => {
+      navScrollLockUntilRef.current = 0;
+    };
+    window.addEventListener('wheel', unlockOnManualInput, { passive: true });
+    window.addEventListener('touchmove', unlockOnManualInput, { passive: true });
+    return () => {
+      window.removeEventListener('wheel', unlockOnManualInput);
+      window.removeEventListener('touchmove', unlockOnManualInput);
+    };
+  }, []);
+
   // Dynamically highlight active vertical nav link and compute current-section reading depth on scroll
   useEffect(() => {
     if (activeView !== 'portfolio') return;
@@ -284,16 +312,20 @@ export default function App() {
 
     const measureScrollState = () => {
       rafId = 0;
-      const metrics = TRACKED_SECTIONS.map((id) => {
-        const el = document.getElementById(id);
-        if (!el) return null;
-        const rect = el.getBoundingClientRect();
-        return {
-          id,
-          offsetTop: rect.top + window.scrollY,
-          height: rect.height,
-        };
-      }).filter((item): item is { id: NavSectionId; offsetTop: number; height: number } => item !== null);
+      const metrics = activeVisibleSections
+        .map((id) => {
+          const el = document.getElementById(id);
+          if (!el) return null;
+          const rect = el.getBoundingClientRect();
+          return {
+            id,
+            offsetTop: rect.top + window.scrollY,
+            height: rect.height,
+          };
+        })
+        .filter(
+          (item): item is { id: NavSectionId; offsetTop: number; height: number } => item !== null,
+        );
 
       const documentHeight = Math.max(
         document.documentElement.scrollHeight,
@@ -319,7 +351,7 @@ export default function App() {
         scrollY: window.scrollY,
         viewportHeight,
         documentHeight,
-        activeSection: resolvedSection,
+        activeSection: isScrollLocked ? activeSection : resolvedSection,
         sections: metrics,
         viewportOffset: 220,
       });
@@ -343,25 +375,30 @@ export default function App() {
       window.removeEventListener('scroll', scheduleMeasure);
       window.removeEventListener('resize', scheduleMeasure);
     };
-  }, [activeView]);
+  }, [activeSection, activeView, activeVisibleSections]);
 
   const handleNavigate = useCallback(
     (sectionId: NavSectionId) => {
-      navScrollLockUntilRef.current = performance.now() + 720;
+      navScrollLockUntilRef.current = performance.now() + 1150;
       setActiveSection(sectionId);
       setSectionProgress(0);
+
+      const scrollToTarget = () => {
+        const target = document.getElementById(sectionId);
+        if (target) {
+          target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        } else if (sectionId === 'about') {
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+        }
+      };
+
       if (activeView !== 'portfolio') {
         setActiveView('portfolio');
         clearAdminHash();
-        window.setTimeout(() => {
-          document.getElementById(sectionId)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-        }, 60);
+        window.setTimeout(scrollToTarget, 60);
         return;
       }
-      const target = document.getElementById(sectionId);
-      if (target) {
-        target.scrollIntoView({ behavior: 'smooth', block: 'start' });
-      }
+      scrollToTarget();
     },
     [activeView],
   );
@@ -392,7 +429,11 @@ export default function App() {
         return;
       }
 
-      const nextSection = resolveSectionByArrowKey(event.key, activeSection);
+      const nextSection = resolveSectionByArrowKey(
+        event.key,
+        activeSection,
+        activeVisibleSections,
+      );
       if (!nextSection) return;
 
       event.preventDefault();
@@ -425,6 +466,7 @@ export default function App() {
     activeReel,
     activeSection,
     activeView,
+    activeVisibleSections,
     handleNavigate,
     isAdmin,
     isInquiryOpen,
@@ -451,6 +493,38 @@ export default function App() {
       await saveSiteConfig(updated);
     },
     [isAdmin, siteConfig],
+  );
+
+  const handleUpdateRetouchingImages = useCallback(
+    async (patch: { imageUrl?: string; beforeImageUrl?: string }) => {
+      if (!isAdmin) return;
+      const updated: SiteConfig = {
+        ...siteConfig,
+        retouching: {
+          ...siteConfig.retouching,
+          ...(typeof patch.imageUrl === 'string' ? { imageUrl: patch.imageUrl } : {}),
+          ...(typeof patch.beforeImageUrl === 'string'
+            ? { beforeImageUrl: patch.beforeImageUrl }
+            : {}),
+        },
+      };
+      setCloudSiteConfig(updated);
+      await saveSiteConfig(updated);
+    },
+    [isAdmin, siteConfig],
+  );
+
+  const handleUpdateProject = useCallback(
+    async (updatedProject: DesignProject) => {
+      if (!isAdmin) return;
+      setActiveArtwork(updatedProject);
+      setCloudDesigns((prev) => {
+        const list = prev ?? DESIGN_PROJECTS;
+        return list.map((p) => (p.id === updatedProject.id ? updatedProject : p));
+      });
+      await saveDesignProject(updatedProject, updatedProject.sortOrder ?? 0);
+    },
+    [isAdmin],
   );
 
   const handleCopyEmail = useCallback(() => {
@@ -567,6 +641,7 @@ export default function App() {
             <VerticalNavRail
               activeSection={activeSection}
               sectionProgress={sectionProgress}
+              visibleSections={activeVisibleSections}
               onNavigate={handleNavigate}
               brandName={siteConfig.profile.name}
               isAdmin={isAdmin}
@@ -628,56 +703,92 @@ export default function App() {
                   onOpenInquiry={() => setIsInquiryOpen(true)}
                 />
 
-                <SectionDivider label="01 · UGC Reels" accentVar="mint" />
+                {activeVisibleSections
+                  .filter((id) => id !== 'about')
+                  .map((sectionId, idx) => {
+                    const indexLabel = `0${idx + 1}`;
+                    if (sectionId === 'ugc-reels') {
+                      return (
+                        <div key="section-ugc-reels">
+                          <SectionDivider label={`${indexLabel} · UGC Reels`} accentVar="mint" />
+                          <UgcReelsSection
+                            reels={ugcReels}
+                            sectionCopy={siteConfig.sections}
+                            onSelectReel={setActiveReel}
+                          />
+                          <CustomSectionsRenderer
+                            sections={customSections}
+                            placement="after-ugc"
+                            onOpenInquiry={() => setIsInquiryOpen(true)}
+                          />
+                        </div>
+                      );
+                    }
 
-                <UgcReelsSection
-                  reels={ugcReels}
-                  sectionCopy={siteConfig.sections}
-                  onSelectReel={setActiveReel}
-                />
+                    if (sectionId === 'design-work') {
+                      return (
+                        <div key="section-design-work">
+                          <SectionDivider
+                            label={`${indexLabel} · Design Work`}
+                            accentVar="periwinkle"
+                          />
+                          <DesignWorkSection
+                            projects={designProjects}
+                            categories={siteConfig.designCategories}
+                            sectionCopy={siteConfig.sections}
+                            retouching={siteConfig.retouching}
+                            activeCategory={activeDesignCategory}
+                            onSelectCategory={setActiveDesignCategory}
+                            onSelectProject={setActiveArtwork}
+                            isAdmin={isAdmin}
+                            onUpdateRetouchingImages={handleUpdateRetouchingImages}
+                          />
+                          <CustomSectionsRenderer
+                            sections={customSections}
+                            placement="after-design"
+                            onOpenInquiry={() => setIsInquiryOpen(true)}
+                          />
+                        </div>
+                      );
+                    }
 
-                <CustomSectionsRenderer
-                  sections={customSections}
-                  placement="after-ugc"
-                  onOpenInquiry={() => setIsInquiryOpen(true)}
-                />
+                    if (sectionId === 'clients') {
+                      return (
+                        <div key="section-clients">
+                          <SectionDivider
+                            label={`${indexLabel} · Capabilities`}
+                            accentVar="apricot"
+                          />
+                          <ClientsSection capabilities={capabilities} />
+                          <CustomSectionsRenderer
+                            sections={customSections}
+                            placement="after-capabilities"
+                            onOpenInquiry={() => setIsInquiryOpen(true)}
+                          />
+                        </div>
+                      );
+                    }
 
-                <SectionDivider label="02 · Design Work" accentVar="periwinkle" />
+                    if (sectionId === 'contact') {
+                      return (
+                        <div key="section-contact">
+                          <SectionDivider
+                            label={`${indexLabel} · Contact`}
+                            accentVar="periwinkle"
+                          />
+                          <AboutContactFooter
+                            profile={siteConfig.profile}
+                            sectionCopy={siteConfig.sections}
+                            copiedEmail={copiedEmail}
+                            onCopyEmail={handleCopyEmail}
+                            onOpenInquiry={() => setIsInquiryOpen(true)}
+                          />
+                        </div>
+                      );
+                    }
 
-                <DesignWorkSection
-                  projects={designProjects}
-                  sectionCopy={siteConfig.sections}
-                  retouching={siteConfig.retouching}
-                  activeCategory={activeDesignCategory}
-                  onSelectCategory={setActiveDesignCategory}
-                  onSelectProject={setActiveArtwork}
-                />
-
-                <CustomSectionsRenderer
-                  sections={customSections}
-                  placement="after-design"
-                  onOpenInquiry={() => setIsInquiryOpen(true)}
-                />
-
-                <SectionDivider label="03 · Capabilities" accentVar="apricot" />
-
-                <ClientsSection capabilities={capabilities} />
-
-                <CustomSectionsRenderer
-                  sections={customSections}
-                  placement="after-capabilities"
-                  onOpenInquiry={() => setIsInquiryOpen(true)}
-                />
-
-                <SectionDivider label="04 · Contact" accentVar="periwinkle" />
-
-                <AboutContactFooter
-                  profile={siteConfig.profile}
-                  sectionCopy={siteConfig.sections}
-                  copiedEmail={copiedEmail}
-                  onCopyEmail={handleCopyEmail}
-                  onOpenInquiry={() => setIsInquiryOpen(true)}
-                />
+                    return null;
+                  })}
               </>
             )}
           </main>
@@ -725,6 +836,8 @@ export default function App() {
               project={activeArtwork}
               onClose={() => setActiveArtwork(null)}
               onStartProject={() => setIsInquiryOpen(true)}
+              isAdmin={isAdmin}
+              onUpdateProject={handleUpdateProject}
             />
           </Suspense>
         )}

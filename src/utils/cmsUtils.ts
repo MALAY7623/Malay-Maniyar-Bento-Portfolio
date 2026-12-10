@@ -1,4 +1,9 @@
-import { DEFAULT_SITE_CONFIG, DEFAULT_THEME_PALETTE } from '../data/portfolioData';
+import {
+  DEFAULT_DESIGN_CATEGORIES,
+  DEFAULT_SITE_CONFIG,
+  DEFAULT_THEME_PALETTE,
+  DEFAULT_VISIBLE_SECTIONS,
+} from '../data/portfolioData';
 import type {
   CapabilityItem,
   CustomSection,
@@ -7,6 +12,7 @@ import type {
   CustomSectionPlacement,
   DesignAspectClass,
   DesignProject,
+  NavSectionId,
   SiteConfig,
   ThemePalette,
   UgcPlatform,
@@ -56,6 +62,45 @@ export function createSlugId(prefix: string, label: string): string {
     .slice(0, 48);
   const suffix = Math.random().toString(36).slice(2, 8);
   return `${safePrefix}-${slug || 'entry'}-${suffix}`.slice(0, 120);
+}
+
+export function sanitizeDesignCategories(raw: unknown): string[] {
+  if (!Array.isArray(raw)) {
+    return [...DEFAULT_DESIGN_CATEGORIES];
+  }
+  const seen = new Set<string>();
+  const cleaned: string[] = [];
+
+  for (const item of raw) {
+    const label = truncateString(item, 60);
+    if (!label || label.toLowerCase() === 'all projects') continue;
+    const key = label.toLowerCase();
+    if (!seen.has(key)) {
+      seen.add(key);
+      cleaned.push(label);
+    }
+    if (cleaned.length >= 16) break;
+  }
+
+  return cleaned.length > 0 ? cleaned : [...DEFAULT_DESIGN_CATEGORIES];
+}
+
+export function sanitizeVisibleSections(raw: unknown): NavSectionId[] {
+  if (!Array.isArray(raw)) {
+    return [...DEFAULT_VISIBLE_SECTIONS];
+  }
+  const validSet = new Set<NavSectionId>(DEFAULT_VISIBLE_SECTIONS);
+  const result: NavSectionId[] = ['about'];
+
+  for (const item of raw) {
+    if (typeof item === 'string' && validSet.has(item as NavSectionId) && item !== 'about') {
+      if (!result.includes(item as NavSectionId)) {
+        result.push(item as NavSectionId);
+      }
+    }
+  }
+
+  return result;
 }
 
 export function sanitizeThemePalette(raw: Partial<ThemePalette> | undefined): ThemePalette {
@@ -164,9 +209,12 @@ export function sanitizeSiteConfig(raw: Partial<SiteConfig>): SiteConfig {
       title: truncateString(r.title, 140) || d.retouching.title,
       subtitle: truncateString(r.subtitle, 400),
       imageUrl: normalizeImageUrl(truncateString(r.imageUrl, 260000)),
+      beforeImageUrl: normalizeImageUrl(truncateString(r.beforeImageUrl || '', 260000)),
       workflowSummary: truncateString(r.workflowSummary, 240),
       toolsSummary: truncateString(r.toolsSummary, 180),
     },
+    designCategories: sanitizeDesignCategories(raw.designCategories),
+    visibleSections: sanitizeVisibleSections(raw.visibleSections),
   };
 }
 
@@ -199,15 +247,11 @@ export function sanitizeUgcReelPayload(reel: Omit<UgcReel, 'id'>, sortOrder = 0)
 }
 
 export function sanitizeDesignProjectPayload(project: Omit<DesignProject, 'id'>, sortOrder = 0) {
-  const validCategories = [
-    'Brand Identity',
-    'Posters & Campaigns',
-    'Digital E-Books',
-    'AI Visuals & Portraits',
-  ] as const;
-  const category = validCategories.includes(project.category)
-    ? project.category
-    : 'Brand Identity';
+  const cleanedCategory = truncateString(project.category, 60);
+  const category =
+    cleanedCategory && cleanedCategory.toLowerCase() !== 'all projects'
+      ? cleanedCategory
+      : 'Brand Identity';
 
   const validAspects: DesignAspectClass[] = [
     'aspect-[4/3]',
@@ -228,6 +272,7 @@ export function sanitizeDesignProjectPayload(project: Omit<DesignProject, 'id'>,
     imageUrl:
       normalizeImageUrl(truncateString(project.imageUrl, 260000)) ||
       '/src/assets/images/design_brand_identity_1795169924996.jpg',
+    beforeImageUrl: normalizeImageUrl(truncateString(project.beforeImageUrl || '', 260000)),
     aspectClass,
     palette: (Array.isArray(project.palette) ? project.palette : [])
       .slice(0, 6)
@@ -325,13 +370,14 @@ export function filterAndSortCustomSections(
 }
 
 /**
- * Compress an uploaded browser image File into a crisp web data URL safe for Firestore (< 240KB).
- * Automatically steps down quality and dimensions if needed, and preserves PNG/WebP alpha via WebP.
+ * Encodes an uploaded browser image File into a high-resolution web data URL safe for Firestore (< 240KB).
+ * Preserves the exact original file bytes if already under the limit, otherwise tries native original
+ * resolution first before stepping down gently only if required.
  */
 export function compressImageFileToDataUrl(
   file: File,
-  maxWidth = 1100,
-  quality = 0.8,
+  maxWidth = 3840,
+  quality = 0.92,
 ): Promise<string> {
   const MAX_FIRESTORE_DATA_URL_LEN = 240000;
 
@@ -344,31 +390,48 @@ export function compressImageFileToDataUrl(
     const reader = new FileReader();
     reader.onerror = () => reject(new Error('Could not read selected image file.'));
     reader.onload = () => {
+      const rawDataUrl = String(reader.result);
+      // Preserve exact original resolution untouched when the file already fits within Firestore limits
+      if (rawDataUrl.length <= MAX_FIRESTORE_DATA_URL_LEN) {
+        resolve(rawDataUrl);
+        return;
+      }
+
       const img = new Image();
       img.onerror = () => reject(new Error('Invalid or unsupported image file.'));
       img.onload = () => {
         const prefersAlpha = file.type === 'image/png' || file.type === 'image/webp';
+        const nativeWidth = Math.max(1, img.naturalWidth || img.width);
         const widthSteps = Array.from(
-          new Set([maxWidth, Math.min(maxWidth, 720), Math.min(maxWidth, 540), 400]),
+          new Set([
+            nativeWidth,
+            Math.min(nativeWidth, maxWidth),
+            Math.min(nativeWidth, 2400),
+            Math.min(nativeWidth, 1600),
+            Math.min(nativeWidth, 1200),
+            Math.min(nativeWidth, 860),
+            540,
+          ]),
         );
-        const qualitySteps = [quality, 0.72, 0.62, 0.52];
+        const qualitySteps = [quality, 0.86, 0.78, 0.68, 0.56];
 
         const encodeAt = (limitWidth: number, q: number, mime: 'image/webp' | 'image/jpeg') => {
-          const scale = img.width > limitWidth ? limitWidth / img.width : 1;
-          const targetW = Math.max(1, Math.round(img.width * scale));
-          const targetH = Math.max(1, Math.round(img.height * scale));
+          const scale = nativeWidth > limitWidth ? limitWidth / nativeWidth : 1;
+          const targetW = Math.max(1, Math.round(nativeWidth * scale));
+          const targetH = Math.max(1, Math.round((img.naturalHeight || img.height) * scale));
           const canvas = document.createElement('canvas');
           canvas.width = targetW;
           canvas.height = targetH;
           const ctx = canvas.getContext('2d');
           if (!ctx) return null;
+          ctx.imageSmoothingEnabled = true;
+          ctx.imageSmoothingQuality = 'high';
           if (mime === 'image/jpeg') {
             ctx.fillStyle = '#FFFFFF';
             ctx.fillRect(0, 0, targetW, targetH);
           }
           ctx.drawImage(img, 0, 0, targetW, targetH);
           const encoded = canvas.toDataURL(mime, q);
-          // Some browsers fall back to image/png if WebP encoding isn't supported
           if (mime === 'image/webp' && !encoded.startsWith('data:image/webp')) {
             return null;
           }
@@ -377,7 +440,7 @@ export function compressImageFileToDataUrl(
 
         const mimeOrder: ('image/webp' | 'image/jpeg')[] = prefersAlpha
           ? ['image/webp', 'image/jpeg']
-          : ['image/jpeg'];
+          : ['image/webp', 'image/jpeg'];
 
         for (const mime of mimeOrder) {
           for (const limitW of widthSteps) {
@@ -393,11 +456,11 @@ export function compressImageFileToDataUrl(
 
         reject(
           new Error(
-            'Image is still too large after optimization. Please try a smaller photo or paste an image link.',
+            'Image is still too large after optimization. Please try a smaller photo or paste a direct image/Google Drive link for unlimited original resolution.',
           ),
         );
       };
-      img.src = String(reader.result);
+      img.src = rawDataUrl;
     };
     reader.readAsDataURL(file);
   });

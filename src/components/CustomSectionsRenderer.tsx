@@ -7,7 +7,7 @@ import type {
 } from '../types/portfolio';
 import { filterAndSortCustomSections } from '../utils/cmsUtils';
 import { EDITORIAL_EASE, REVEAL_VIEWPORT } from '../utils/motionConfig';
-import { CornerBracket, ResilientImage } from './BentoPrimitives';
+import { CornerBracket, ResilientImage, SectionParallaxTilt } from './BentoPrimitives';
 
 interface CustomSectionsRendererProps {
   sections: CustomSection[];
@@ -155,50 +155,51 @@ export function CustomSectionsRenderer({
         // 1. EDITORIAL QUOTE / ANNOUNCEMENT
         if (section.layout === 'editorial-quote') {
           return (
-            <motion.section
-              key={section.id}
-              data-cursor="bento"
-              data-cursor-tone={cursorTone}
-              initial={{ opacity: 0, y: 18 }}
-              whileInView={{ opacity: 1, y: 0 }}
-              viewport={REVEAL_VIEWPORT}
-              transition={{ duration: 0.55, ease: EDITORIAL_EASE }}
-              style={{ backgroundColor: theme.bgStyle }}
-              className={`rounded-[26px] sm:rounded-[28px] border border-[var(--border-subtle)] p-6 sm:p-10 lg:p-12 shadow-[0_8px_24px_rgba(17,17,17,0.04)] ${theme.textClass}`}
-            >
-              <div className="flex items-start justify-between gap-4 mb-5">
-                {section.eyebrow ? (
-                  <p className={`text-xs font-semibold tracking-[0.02em] ${theme.eyebrowClass}`}>
-                    {section.eyebrow}
-                  </p>
-                ) : (
-                  <span />
-                )}
-                <CornerBracket className={theme.bracketClass} size={18} />
-              </div>
-
-              <div className="max-w-3xl space-y-4">
-                <h2 className="text-2xl sm:text-3xl lg:text-4xl font-extrabold tracking-[-0.03em] leading-[1.12] [text-wrap:balance]">
-                  {section.heading}
-                </h2>
-                {section.body && (
-                  <p className={`text-sm sm:text-base leading-relaxed whitespace-pre-line ${theme.mutedTextClass}`}>
-                    {section.body}
-                  </p>
-                )}
-              </div>
-
-              {section.ctaLabel && (
-                <div className="mt-7">
-                  <SectionCta
-                    label={section.ctaLabel}
-                    url={section.ctaUrl}
-                    className={theme.ctaClass}
-                    onOpenInquiry={onOpenInquiry}
-                  />
+            <SectionParallaxTilt key={section.id} maxTilt={1.4} maxShift={5}>
+              <motion.section
+                data-cursor="bento"
+                data-cursor-tone={cursorTone}
+                initial={{ opacity: 0, y: 18 }}
+                whileInView={{ opacity: 1, y: 0 }}
+                viewport={REVEAL_VIEWPORT}
+                transition={{ duration: 0.55, ease: EDITORIAL_EASE }}
+                style={{ backgroundColor: theme.bgStyle }}
+                className={`rounded-[26px] sm:rounded-[28px] border border-[var(--border-subtle)] p-6 sm:p-10 lg:p-12 shadow-[0_8px_24px_rgba(17,17,17,0.04)] ${theme.textClass}`}
+              >
+                <div className="flex items-start justify-between gap-4 mb-5">
+                  {section.eyebrow ? (
+                    <p className={`text-xs font-semibold tracking-[0.02em] ${theme.eyebrowClass}`}>
+                      {section.eyebrow}
+                    </p>
+                  ) : (
+                    <span />
+                  )}
+                  <CornerBracket className={theme.bracketClass} size={18} />
                 </div>
-              )}
-            </motion.section>
+
+                <div className="max-w-3xl space-y-4">
+                  <h2 className="text-2xl sm:text-3xl lg:text-4xl font-extrabold tracking-[-0.03em] leading-[1.12] [text-wrap:balance]">
+                    {section.heading}
+                  </h2>
+                  {section.body && (
+                    <p className={`text-sm sm:text-base leading-relaxed whitespace-pre-line ${theme.mutedTextClass}`}>
+                      {section.body}
+                    </p>
+                  )}
+                </div>
+
+                {section.ctaLabel && (
+                  <div className="mt-7">
+                    <SectionCta
+                      label={section.ctaLabel}
+                      url={section.ctaUrl}
+                      className={theme.ctaClass}
+                      onOpenInquiry={onOpenInquiry}
+                    />
+                  </div>
+                )}
+              </motion.section>
+            </SectionParallaxTilt>
           );
         }
 
@@ -212,8 +213,187 @@ export function CustomSectionsRenderer({
                 : 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-3';
 
           return (
+            <SectionParallaxTilt key={section.id} maxTilt={1.4} maxShift={5}>
+              <motion.section
+                data-cursor="bento"
+                data-cursor-tone={cursorTone}
+                initial={{ opacity: 0, y: 18 }}
+                whileInView={{ opacity: 1, y: 0 }}
+                viewport={REVEAL_VIEWPORT}
+                transition={{ duration: 0.55, ease: EDITORIAL_EASE }}
+                style={{ backgroundColor: theme.bgStyle }}
+                className={`rounded-[26px] sm:rounded-[28px] border border-[var(--border-subtle)] p-6 sm:p-8 lg:p-10 shadow-[0_8px_24px_rgba(17,17,17,0.04)] ${theme.textClass}`}
+              >
+                <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-7">
+                  <div className="space-y-2 max-w-2xl">
+                    {section.eyebrow && (
+                      <p className={`text-xs font-semibold tracking-[0.02em] ${theme.eyebrowClass}`}>
+                        {section.eyebrow}
+                      </p>
+                    )}
+                    <h2 className="text-2xl sm:text-3xl lg:text-4xl font-extrabold tracking-[-0.03em] leading-tight [text-wrap:balance]">
+                      {section.heading}
+                    </h2>
+                    {section.body && (
+                      <p className={`text-sm sm:text-[15px] leading-relaxed whitespace-pre-line ${theme.mutedTextClass}`}>
+                        {section.body}
+                      </p>
+                    )}
+                  </div>
+
+                  {section.ctaLabel && (
+                    <SectionCta
+                      label={section.ctaLabel}
+                      url={section.ctaUrl}
+                      className={theme.ctaClass}
+                      onOpenInquiry={onOpenInquiry}
+                    />
+                  )}
+                </div>
+
+                {hasItems && (
+                  <div className={`grid ${gridCols} gap-4 xl:gap-5`}>
+                    {section.items.map((item, idx) => (
+                      <article
+                        key={`${section.id}-item-${idx}`}
+                        className={`rounded-[22px] border overflow-hidden flex flex-col justify-between ${theme.cardBgClass}`}
+                      >
+                        {item.imageUrl && (
+                          <div className="w-full overflow-hidden bg-[#121214] flex items-center justify-center">
+                            <ResilientImage
+                              src={item.imageUrl}
+                              alt={item.title || section.heading}
+                              className="w-full h-auto max-h-[380px] object-contain block"
+                              fallbackTitle={item.title || 'Highlight'}
+                              fallbackAccent="#8A85E8"
+                            />
+                          </div>
+                        )}
+                        <div className="p-5 sm:p-6 flex-1 flex flex-col justify-between gap-3">
+                          <div className="space-y-2">
+                            <div className="flex items-start justify-between gap-2">
+                              {item.badge ? (
+                                <span className="font-mono text-[11px] font-semibold opacity-75">
+                                  {item.badge}
+                                </span>
+                              ) : (
+                                <span className="font-mono text-[11px] font-semibold opacity-60">
+                                  0{idx + 1}
+                                </span>
+                              )}
+                              <CornerBracket className="opacity-60" size={14} />
+                            </div>
+                            {item.title && (
+                              <h3 className="text-lg font-extrabold tracking-[-0.02em] leading-snug">
+                                {item.title}
+                              </h3>
+                            )}
+                            {item.description && (
+                              <p className="text-xs sm:text-sm opacity-85 leading-relaxed whitespace-pre-line">
+                                {item.description}
+                              </p>
+                            )}
+                          </div>
+                        </div>
+                      </article>
+                    ))}
+                  </div>
+                )}
+              </motion.section>
+            </SectionParallaxTilt>
+          );
+        }
+
+        // 3. MEDIA SPOTLIGHT (Balanced 6/6 Split with Image First on Desktop)
+        if (section.layout === 'media-spotlight') {
+          return (
+            <SectionParallaxTilt key={section.id} maxTilt={1.4} maxShift={5}>
+              <motion.section
+                data-cursor="bento"
+                data-cursor-tone={cursorTone}
+                initial={{ opacity: 0, y: 18 }}
+                whileInView={{ opacity: 1, y: 0 }}
+                viewport={REVEAL_VIEWPORT}
+                transition={{ duration: 0.55, ease: EDITORIAL_EASE }}
+                style={{ backgroundColor: theme.bgStyle }}
+                className={`rounded-[26px] sm:rounded-[28px] border border-[var(--border-subtle)] overflow-hidden shadow-[0_8px_24px_rgba(17,17,17,0.04)] ${theme.textClass}`}
+              >
+                <div className="grid grid-cols-1 lg:grid-cols-12 items-stretch">
+                  {hasImage && (
+                    <div className="lg:col-span-6 relative bg-[#121214] overflow-hidden flex items-center justify-center p-2 sm:p-4">
+                      <ResilientImage
+                        src={section.imageUrl}
+                        alt={section.heading}
+                        className="w-full h-auto max-h-[540px] object-contain rounded-[18px] block"
+                        fallbackTitle={section.heading}
+                        fallbackAccent="#8A85E8"
+                      />
+                    </div>
+                  )}
+
+                  <div
+                    className={`${
+                      hasImage ? 'lg:col-span-6' : 'lg:col-span-12'
+                    } p-6 sm:p-8 lg:p-10 flex flex-col justify-between gap-6`}
+                  >
+                    <div className="space-y-3">
+                      <div className="flex items-center justify-between gap-3">
+                        {section.eyebrow ? (
+                          <p className={`text-xs font-semibold tracking-[0.02em] ${theme.eyebrowClass}`}>
+                            {section.eyebrow}
+                          </p>
+                        ) : (
+                          <span />
+                        )}
+                        <CornerBracket className={theme.bracketClass} size={16} />
+                      </div>
+                      <h2 className="text-2xl sm:text-3xl font-extrabold tracking-[-0.03em] leading-tight [text-wrap:balance]">
+                        {section.heading}
+                      </h2>
+                      {section.body && (
+                        <p className={`text-sm sm:text-[15px] leading-relaxed whitespace-pre-line ${theme.mutedTextClass}`}>
+                          {section.body}
+                        </p>
+                      )}
+
+                      {hasItems && (
+                        <div className={`pt-4 mt-4 border-t ${theme.cardBorderClass} grid grid-cols-1 sm:grid-cols-2 gap-3`}>
+                          {section.items.map((item, idx) => (
+                            <div key={`${section.id}-hl-${idx}`} className="space-y-0.5">
+                              {item.badge && (
+                                <span className="font-mono text-[10px] opacity-70">{item.badge}</span>
+                              )}
+                              <p className="text-sm font-bold leading-snug">{item.title}</p>
+                              {item.description && (
+                                <p className="text-xs opacity-80 leading-relaxed">{item.description}</p>
+                              )}
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+
+                    {section.ctaLabel && (
+                      <div className="pt-2">
+                        <SectionCta
+                          label={section.ctaLabel}
+                          url={section.ctaUrl}
+                          className={theme.ctaClass}
+                          onOpenInquiry={onOpenInquiry}
+                        />
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </motion.section>
+            </SectionParallaxTilt>
+          );
+        }
+
+        // 4. FEATURE BANNER (Default structured 7/5 asymmetrical bento highlight)
+        return (
+          <SectionParallaxTilt key={section.id} maxTilt={1.4} maxShift={5}>
             <motion.section
-              key={section.id}
               data-cursor="bento"
               data-cursor-tone={cursorTone}
               initial={{ opacity: 0, y: 18 }}
@@ -223,153 +403,51 @@ export function CustomSectionsRenderer({
               style={{ backgroundColor: theme.bgStyle }}
               className={`rounded-[26px] sm:rounded-[28px] border border-[var(--border-subtle)] p-6 sm:p-8 lg:p-10 shadow-[0_8px_24px_rgba(17,17,17,0.04)] ${theme.textClass}`}
             >
-              <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-7">
-                <div className="space-y-2 max-w-2xl">
-                  {section.eyebrow && (
-                    <p className={`text-xs font-semibold tracking-[0.02em] ${theme.eyebrowClass}`}>
-                      {section.eyebrow}
-                    </p>
-                  )}
-                  <h2 className="text-2xl sm:text-3xl lg:text-4xl font-extrabold tracking-[-0.03em] leading-tight [text-wrap:balance]">
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8 items-center">
+                <div className={`${hasImage ? 'lg:col-span-7' : 'lg:col-span-12'} space-y-4`}>
+                  <div className="flex items-center justify-between gap-4">
+                    {section.eyebrow ? (
+                      <p className={`text-xs font-semibold tracking-[0.02em] ${theme.eyebrowClass}`}>
+                        {section.eyebrow}
+                      </p>
+                    ) : (
+                      <span />
+                    )}
+                    <CornerBracket className={theme.bracketClass} size={18} />
+                  </div>
+
+                  <h2 className="text-2xl sm:text-3xl lg:text-4xl font-extrabold tracking-[-0.03em] leading-[1.1] [text-wrap:balance]">
                     {section.heading}
                   </h2>
+
                   {section.body && (
-                    <p className={`text-sm sm:text-[15px] leading-relaxed whitespace-pre-line ${theme.mutedTextClass}`}>
+                    <p className={`text-sm sm:text-[15px] leading-relaxed max-w-2xl whitespace-pre-line ${theme.mutedTextClass}`}>
                       {section.body}
                     </p>
                   )}
-                </div>
 
-                {section.ctaLabel && (
-                  <SectionCta
-                    label={section.ctaLabel}
-                    url={section.ctaUrl}
-                    className={theme.ctaClass}
-                    onOpenInquiry={onOpenInquiry}
-                  />
-                )}
-              </div>
-
-              {hasItems && (
-                <div className={`grid ${gridCols} gap-4 xl:gap-5`}>
-                  {section.items.map((item, idx) => (
-                    <article
-                      key={`${section.id}-item-${idx}`}
-                      className={`rounded-[22px] border overflow-hidden flex flex-col justify-between ${theme.cardBgClass}`}
-                    >
-                      {item.imageUrl && (
-                        <div className="w-full aspect-[16/10] overflow-hidden bg-black/10">
-                          <ResilientImage
-                            src={item.imageUrl}
-                            alt={item.title || section.heading}
-                            className="w-full h-full object-cover"
-                            fallbackTitle={item.title || 'Highlight'}
-                            fallbackAccent="#8A85E8"
-                          />
-                        </div>
-                      )}
-                      <div className="p-5 sm:p-6 flex-1 flex flex-col justify-between gap-3">
-                        <div className="space-y-2">
-                          <div className="flex items-start justify-between gap-2">
-                            {item.badge ? (
-                              <span className="font-mono text-[11px] font-semibold opacity-75">
-                                {item.badge}
-                              </span>
-                            ) : (
-                              <span className="font-mono text-[11px] font-semibold opacity-60">
-                                0{idx + 1}
-                              </span>
-                            )}
-                            <CornerBracket className="opacity-60" size={14} />
-                          </div>
-                          {item.title && (
-                            <h3 className="text-lg font-extrabold tracking-[-0.02em] leading-snug">
-                              {item.title}
-                            </h3>
+                  {hasItems && (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2">
+                      {section.items.map((item, idx) => (
+                        <div
+                          key={`${section.id}-b-${idx}`}
+                          className={`rounded-2xl border p-4 ${theme.cardBgClass}`}
+                        >
+                          {item.badge && (
+                            <p className="font-mono text-[10px] font-semibold opacity-70 mb-1">
+                              {item.badge}
+                            </p>
                           )}
+                          <p className="text-sm font-bold leading-snug">{item.title}</p>
                           {item.description && (
-                            <p className="text-xs sm:text-sm opacity-85 leading-relaxed whitespace-pre-line">
+                            <p className="text-xs opacity-80 mt-1 leading-relaxed">
                               {item.description}
                             </p>
                           )}
                         </div>
-                      </div>
-                    </article>
-                  ))}
-                </div>
-              )}
-            </motion.section>
-          );
-        }
-
-        // 3. MEDIA SPOTLIGHT (Balanced 6/6 Split with Image First on Desktop)
-        if (section.layout === 'media-spotlight') {
-          return (
-            <motion.section
-              key={section.id}
-              data-cursor="bento"
-              data-cursor-tone={cursorTone}
-              initial={{ opacity: 0, y: 18 }}
-              whileInView={{ opacity: 1, y: 0 }}
-              viewport={REVEAL_VIEWPORT}
-              transition={{ duration: 0.55, ease: EDITORIAL_EASE }}
-              style={{ backgroundColor: theme.bgStyle }}
-              className={`rounded-[26px] sm:rounded-[28px] border border-[var(--border-subtle)] overflow-hidden shadow-[0_8px_24px_rgba(17,17,17,0.04)] ${theme.textClass}`}
-            >
-              <div className="grid grid-cols-1 lg:grid-cols-12 items-stretch">
-                {hasImage && (
-                  <div className="lg:col-span-6 relative aspect-[16/10] lg:aspect-auto lg:min-h-[360px] bg-[#121214] overflow-hidden">
-                    <ResilientImage
-                      src={section.imageUrl}
-                      alt={section.heading}
-                      className="w-full h-full object-cover"
-                      fallbackTitle={section.heading}
-                      fallbackAccent="#8A85E8"
-                    />
-                  </div>
-                )}
-
-                <div
-                  className={`${
-                    hasImage ? 'lg:col-span-6' : 'lg:col-span-12'
-                  } p-6 sm:p-8 lg:p-10 flex flex-col justify-between gap-6`}
-                >
-                  <div className="space-y-3">
-                    <div className="flex items-center justify-between gap-3">
-                      {section.eyebrow ? (
-                        <p className={`text-xs font-semibold tracking-[0.02em] ${theme.eyebrowClass}`}>
-                          {section.eyebrow}
-                        </p>
-                      ) : (
-                        <span />
-                      )}
-                      <CornerBracket className={theme.bracketClass} size={16} />
+                      ))}
                     </div>
-                    <h2 className="text-2xl sm:text-3xl font-extrabold tracking-[-0.03em] leading-tight [text-wrap:balance]">
-                      {section.heading}
-                    </h2>
-                    {section.body && (
-                      <p className={`text-sm sm:text-[15px] leading-relaxed whitespace-pre-line ${theme.mutedTextClass}`}>
-                        {section.body}
-                      </p>
-                    )}
-
-                    {hasItems && (
-                      <div className={`pt-4 mt-4 border-t ${theme.cardBorderClass} grid grid-cols-1 sm:grid-cols-2 gap-3`}>
-                        {section.items.map((item, idx) => (
-                          <div key={`${section.id}-hl-${idx}`} className="space-y-0.5">
-                            {item.badge && (
-                              <span className="font-mono text-[10px] opacity-70">{item.badge}</span>
-                            )}
-                            <p className="text-sm font-bold leading-snug">{item.title}</p>
-                            {item.description && (
-                              <p className="text-xs opacity-80 leading-relaxed">{item.description}</p>
-                            )}
-                          </div>
-                        ))}
-                      </div>
-                    )}
-                  </div>
+                  )}
 
                   {section.ctaLabel && (
                     <div className="pt-2">
@@ -382,97 +460,23 @@ export function CustomSectionsRenderer({
                     </div>
                   )}
                 </div>
+
+                {hasImage && (
+                  <div className="lg:col-span-5">
+                    <div className="rounded-[22px] overflow-hidden bg-[#121214] shadow-[0_10px_28px_rgba(17,17,17,0.12)] flex items-center justify-center">
+                      <ResilientImage
+                        src={section.imageUrl}
+                        alt={section.heading}
+                        className="w-full h-auto max-h-[520px] object-contain block"
+                        fallbackTitle={section.heading}
+                        fallbackAccent="#8A85E8"
+                      />
+                    </div>
+                  </div>
+                )}
               </div>
             </motion.section>
-          );
-        }
-
-        // 4. FEATURE BANNER (Default structured 7/5 asymmetrical bento highlight)
-        return (
-          <motion.section
-            key={section.id}
-            data-cursor="bento"
-            data-cursor-tone={cursorTone}
-            initial={{ opacity: 0, y: 18 }}
-            whileInView={{ opacity: 1, y: 0 }}
-            viewport={REVEAL_VIEWPORT}
-            transition={{ duration: 0.55, ease: EDITORIAL_EASE }}
-            style={{ backgroundColor: theme.bgStyle }}
-            className={`rounded-[26px] sm:rounded-[28px] border border-[var(--border-subtle)] p-6 sm:p-8 lg:p-10 shadow-[0_8px_24px_rgba(17,17,17,0.04)] ${theme.textClass}`}
-          >
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8 items-center">
-              <div className={`${hasImage ? 'lg:col-span-7' : 'lg:col-span-12'} space-y-4`}>
-                <div className="flex items-center justify-between gap-4">
-                  {section.eyebrow ? (
-                    <p className={`text-xs font-semibold tracking-[0.02em] ${theme.eyebrowClass}`}>
-                      {section.eyebrow}
-                    </p>
-                  ) : (
-                    <span />
-                  )}
-                  <CornerBracket className={theme.bracketClass} size={18} />
-                </div>
-
-                <h2 className="text-2xl sm:text-3xl lg:text-4xl font-extrabold tracking-[-0.03em] leading-[1.1] [text-wrap:balance]">
-                  {section.heading}
-                </h2>
-
-                {section.body && (
-                  <p className={`text-sm sm:text-[15px] leading-relaxed max-w-2xl whitespace-pre-line ${theme.mutedTextClass}`}>
-                    {section.body}
-                  </p>
-                )}
-
-                {hasItems && (
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2">
-                    {section.items.map((item, idx) => (
-                      <div
-                        key={`${section.id}-b-${idx}`}
-                        className={`rounded-2xl border p-4 ${theme.cardBgClass}`}
-                      >
-                        {item.badge && (
-                          <p className="font-mono text-[10px] font-semibold opacity-70 mb-1">
-                            {item.badge}
-                          </p>
-                        )}
-                        <p className="text-sm font-bold leading-snug">{item.title}</p>
-                        {item.description && (
-                          <p className="text-xs opacity-80 mt-1 leading-relaxed">
-                            {item.description}
-                          </p>
-                        )}
-                      </div>
-                    ))}
-                  </div>
-                )}
-
-                {section.ctaLabel && (
-                  <div className="pt-2">
-                    <SectionCta
-                      label={section.ctaLabel}
-                      url={section.ctaUrl}
-                      className={theme.ctaClass}
-                      onOpenInquiry={onOpenInquiry}
-                    />
-                  </div>
-                )}
-              </div>
-
-              {hasImage && (
-                <div className="lg:col-span-5">
-                  <div className="rounded-[22px] overflow-hidden aspect-[4/3] bg-black/10 shadow-[0_10px_28px_rgba(17,17,17,0.12)]">
-                    <ResilientImage
-                      src={section.imageUrl}
-                      alt={section.heading}
-                      className="w-full h-full object-cover"
-                      fallbackTitle={section.heading}
-                      fallbackAccent="#8A85E8"
-                    />
-                  </div>
-                </div>
-              )}
-            </div>
-          </motion.section>
+          </SectionParallaxTilt>
         );
       })}
     </div>

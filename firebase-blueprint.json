@@ -158,6 +158,11 @@
           "minLength": 1,
           "maxLength": 260000
         },
+        "beforeImageUrl": {
+          "type": "string",
+          "maxLength": 260000,
+          "description": "Optional Before image URL or data URL for interactive Before/After comparison."
+        },
         "aspectClass": {
           "type": "string",
           "enum": ["aspect-[4/3]", "aspect-[3/4]", "aspect-[16/10]", "aspect-square"]

@@ -8,6 +8,7 @@ import { EDITORIAL_EASE, SNAPPY_SPRING } from '../utils/motionConfig';
 interface VerticalNavRailProps {
   activeSection: NavSectionId;
   sectionProgress: number;
+  visibleSections?: NavSectionId[];
   onNavigate: (sectionId: NavSectionId) => void;
   brandName: string;
   isAdmin: boolean;
@@ -17,21 +18,37 @@ interface VerticalNavRailProps {
   onOpenAdmin: () => void;
 }
 
-const NAV_ITEMS: { id: NavSectionId; label: string; isBrandTop?: boolean }[] = [
-  { id: 'about', label: 'About Me', isBrandTop: true },
-  { id: 'contact', label: 'Contact' },
-  { id: 'design-work', label: 'Design Work' },
-  { id: 'ugc-reels', label: 'UGC Reels' },
-  { id: 'clients', label: 'Clients' },
+export const DEFAULT_NAV_ORDER: NavSectionId[] = [
+  'about',
+  'ugc-reels',
+  'design-work',
+  'clients',
+  'contact',
 ];
 
-const NAV_SECTION_LABELS: Record<NavSectionId, string> = {
+export const NAV_SECTION_LABELS: Record<NavSectionId, string> = {
   about: 'About Me',
   'ugc-reels': 'UGC Reels',
   'design-work': 'Design Work',
   clients: 'Clients',
   contact: 'Contact',
 };
+
+function resolveOrderedNavItems(visibleSections?: NavSectionId[]) {
+  const orderedIds =
+    Array.isArray(visibleSections) && visibleSections.length > 0
+      ? visibleSections
+      : DEFAULT_NAV_ORDER;
+  const withAboutFirst: NavSectionId[] = [
+    'about',
+    ...orderedIds.filter((id): id is NavSectionId => id !== 'about' && id in NAV_SECTION_LABELS),
+  ];
+  return withAboutFirst.map((id) => ({
+    id,
+    label: NAV_SECTION_LABELS[id],
+    isBrandTop: id === 'about',
+  }));
+}
 
 const RING_SIZE = 36;
 const RING_STROKE = 2;
@@ -166,6 +183,7 @@ function ThemeToggleButton({
 export function VerticalNavRail({
   activeSection,
   sectionProgress,
+  visibleSections,
   onNavigate,
   brandName,
   isAdmin,
@@ -174,6 +192,8 @@ export function VerticalNavRail({
   onToggleTheme,
   onOpenAdmin,
 }: VerticalNavRailProps) {
+  const navItems = resolveOrderedNavItems(visibleSections);
+
   return (
     <>
       {/* Desktop Sticky Left Vertical Rail */}
@@ -214,7 +234,7 @@ export function VerticalNavRail({
 
         {/* Vertical Section Links */}
         <nav aria-label="Section links" className="flex flex-col items-center gap-7 my-auto py-6">
-          {NAV_ITEMS.filter((item) => !item.isBrandTop).map((item) => {
+          {navItems.filter((item) => !item.isBrandTop).map((item) => {
             const isActive = activeView === 'portfolio' && activeSection === item.id;
             return (
               <button
@@ -296,6 +316,7 @@ export function VerticalNavRail({
       <MobileCompactHeader
         activeSection={activeSection}
         sectionProgress={sectionProgress}
+        visibleSections={visibleSections}
         onNavigate={onNavigate}
         brandName={brandName}
         isAdmin={isAdmin}
@@ -310,6 +331,7 @@ export function VerticalNavRail({
 
 function MobileCompactHeader({
   activeSection,
+  visibleSections,
   onNavigate,
   brandName,
   isAdmin,
@@ -319,10 +341,19 @@ function MobileCompactHeader({
   onOpenAdmin,
 }: VerticalNavRailProps) {
   const [menuOpen, setMenuOpen] = useState(false);
+  const navItems = resolveOrderedNavItems(visibleSections);
 
   const handleSelect = (sectionId: NavSectionId) => {
+    const wasOpen = menuOpen;
     setMenuOpen(false);
-    onNavigate(sectionId);
+    if (wasOpen) {
+      // Allow the mobile menu sheet collapse layout change to commit before smooth scrolling
+      window.requestAnimationFrame(() => {
+        onNavigate(sectionId);
+      });
+    } else {
+      onNavigate(sectionId);
+    }
   };
 
   const handleSelectAdmin = () => {
@@ -357,7 +388,7 @@ function MobileCompactHeader({
             aria-label="Tablet section navigation"
             className="hidden sm:flex items-center gap-1.5"
           >
-            {NAV_ITEMS.filter((item) => !item.isBrandTop).map((item) => {
+            {navItems.map((item) => {
               const isActive = activeView === 'portfolio' && activeSection === item.id;
               return (
                 <button
@@ -441,7 +472,7 @@ function MobileCompactHeader({
             initial={{ opacity: 0, height: 0 }}
             animate={{ opacity: 1, height: 'auto' }}
             exit={{ opacity: 0, height: 0 }}
-            transition={{ duration: 0.26, ease: EDITORIAL_EASE }}
+            transition={{ duration: 0.22, ease: EDITORIAL_EASE }}
             className="sm:hidden overflow-hidden border-t theme-surface"
             style={{
               backgroundColor: 'var(--workspace-bg)',
@@ -449,7 +480,7 @@ function MobileCompactHeader({
             }}
           >
             <div className="px-4 pb-4 pt-2 grid grid-cols-2 gap-2">
-              {NAV_ITEMS.map((item) => {
+              {navItems.map((item) => {
                 const isActive = activeView === 'portfolio' && activeSection === item.id;
                 return (
                   <button

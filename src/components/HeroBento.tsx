@@ -11,6 +11,7 @@ import {
   IridescentSphere,
   ResilientImage,
   RotatingStampBadge,
+  SectionParallaxTilt,
   TiltBentoCard,
 } from './BentoPrimitives';
 
@@ -61,7 +62,7 @@ export function HeroBento({
     setUploadingPortrait(true);
     setPortraitError(null);
     try {
-      const compressed = await compressImageFileToDataUrl(file, 900, 0.82);
+      const compressed = await compressImageFileToDataUrl(file, 3840, 0.92);
       await onPortraitChange(compressed);
     } catch (err) {
       setPortraitError(err instanceof Error ? err.message : 'Could not update profile picture.');
@@ -79,9 +80,10 @@ export function HeroBento({
       ref={heroRef}
       tabIndex={-1}
       aria-label="Hero Portfolio Overview"
-      className="pt-4 pb-10 sm:pt-6 sm:pb-14 lg:pt-8 lg:pb-16 outline-none"
+      className="scroll-mt-16 lg:scroll-mt-6 pt-4 pb-10 sm:pt-6 sm:pb-14 lg:pt-8 lg:pb-16 outline-none"
     >
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 xl:gap-5 items-stretch">
+      <SectionParallaxTilt maxTilt={1.2} maxShift={5}>
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 xl:gap-5 items-stretch">
         {/* ============================================================
             LEFT TALL PRIMARY ACCENT HERO CARD (5 columns, full height)
             ============================================================ */}
@@ -480,6 +482,7 @@ export function HeroBento({
           </motion.div>
         </div>
       </div>
+      </SectionParallaxTilt>
     </section>
   );
 }

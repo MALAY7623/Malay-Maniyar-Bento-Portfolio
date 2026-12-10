@@ -23,6 +23,21 @@ export const DEFAULT_THEME_PALETTE: ThemePalette = {
 
 export const FALLBACK_PORTRAIT_URL = '/src/assets/images/malay_portrait_bw_1795170070075.jpg';
 
+export const DEFAULT_DESIGN_CATEGORIES: string[] = [
+  'Brand Identity',
+  'Posters & Campaigns',
+  'Digital E-Books',
+  'AI Visuals & Portraits',
+];
+
+export const DEFAULT_VISIBLE_SECTIONS: SiteConfig['visibleSections'] = [
+  'about',
+  'ugc-reels',
+  'design-work',
+  'clients',
+  'contact',
+];
+
 // ============================================================================
 // DEFAULT SITE CONFIG (Editable live in Admin Dashboard)
 // ============================================================================
@@ -36,7 +51,7 @@ export const DEFAULT_SITE_CONFIG: SiteConfig = {
     whatsappUrl: 'https://wa.me/918000350039',
     location: 'India · Working Worldwide',
     availability: 'Available for Q2–Q3 brand & UGC collaborations',
-    portraitUrl: 'https://lh3.googleusercontent.com/d/1TNHf881kvCehLJe6yqZWiRTVq7bGSHRv=w1000',
+    portraitUrl: 'https://lh3.googleusercontent.com/d/1TNHf881kvCehLJe6yqZWiRTVq7bGSHRv=s0',
     instagramUrl: 'https://instagram.com',
     behanceUrl: 'https://behance.net',
     gumroadUrl: 'https://gumroad.com',
@@ -101,9 +116,12 @@ export const DEFAULT_SITE_CONFIG: SiteConfig = {
     subtitle:
       'Drag the handle across the portrait (or use Left/Right arrow keys) to compare the ungraded flat capture against frequency-separated skin retouching, micro-contrast sculpting, and warm-amber split grading.',
     imageUrl: '/src/assets/images/retouch_editorial_portrait_1795169926979.jpg',
+    beforeImageUrl: '',
     workflowSummary: 'Skin Texture Preservation · Dodge & Burn · Color Grading',
     toolsSummary: 'Photoshop · AI Studio',
   },
+  designCategories: [...DEFAULT_DESIGN_CATEGORIES],
+  visibleSections: [...DEFAULT_VISIBLE_SECTIONS],
 };
 
 // Backwards-compatible exports for existing references

@@ -106,6 +106,80 @@ export function TiltBentoCard({ children, className = '', maxTilt = 4.5 }: TiltB
   );
 }
 
+interface SectionParallaxTiltProps {
+  children: React.ReactNode;
+  className?: string;
+  maxTilt?: number;
+  maxShift?: number;
+}
+
+/**
+ * Mouse-hover 3D parallax tilt wrapper for portfolio sections inside the main bento-grid workspace.
+ * Combines subtle perspective tilt with counter-directional depth shift while respecting reduced motion.
+ */
+export function SectionParallaxTilt({
+  children,
+  className = '',
+  maxTilt = 1.6,
+  maxShift = 6,
+}: SectionParallaxTiltProps) {
+  const prefersReducedMotion = useReducedMotion();
+  const containerRef = useRef<HTMLDivElement>(null);
+  const rotateXRaw = useMotionValue(0);
+  const rotateYRaw = useMotionValue(0);
+  const shiftXRaw = useMotionValue(0);
+  const shiftYRaw = useMotionValue(0);
+
+  const springConfig = { stiffness: 150, damping: 24, mass: 0.65 };
+  const rotateX = useSpring(rotateXRaw, springConfig);
+  const rotateY = useSpring(rotateYRaw, springConfig);
+  const x = useSpring(shiftXRaw, springConfig);
+  const y = useSpring(shiftYRaw, springConfig);
+
+  const handleMouseMove = (event: React.MouseEvent<HTMLDivElement>) => {
+    if (prefersReducedMotion || !containerRef.current) return;
+    const rect = containerRef.current.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return;
+    const px = (event.clientX - rect.left) / rect.width - 0.5;
+    const py = (event.clientY - rect.top) / rect.height - 0.5;
+    rotateXRaw.set(-py * maxTilt * 2);
+    rotateYRaw.set(px * maxTilt * 2);
+    shiftXRaw.set(px * maxShift * 2);
+    shiftYRaw.set(py * maxShift * 2);
+  };
+
+  const handleMouseLeave = () => {
+    rotateXRaw.set(0);
+    rotateYRaw.set(0);
+    shiftXRaw.set(0);
+    shiftYRaw.set(0);
+  };
+
+  return (
+    <motion.div
+      ref={containerRef}
+      data-parallax-section="true"
+      onMouseMove={handleMouseMove}
+      onMouseLeave={handleMouseLeave}
+      style={
+        prefersReducedMotion
+          ? undefined
+          : {
+              rotateX,
+              rotateY,
+              x,
+              y,
+              transformPerspective: 1350,
+              transformStyle: 'preserve-3d',
+            }
+      }
+      className={`will-change-transform ${className}`}
+    >
+      {children}
+    </motion.div>
+  );
+}
+
 interface ResilientImageProps {
   src: string;
   alt: string;
@@ -121,10 +195,12 @@ interface ResilientImageProps {
   placeholderColor?: string;
   /** Marks above-the-fold hero imagery as high-priority eager LCP assets */
   priority?: boolean;
+  /** Callback fired once the native image finishes loading with its original unscaled pixel dimensions */
+  onDimensionsLoaded?: (dims: { width: number; height: number }) => void;
 }
 
 /**
- * Zero-Broken-Image resilient image wrapper with Google Drive URL normalization,
+ * Zero-Broken-Image resilient image wrapper with Google Drive URL normalization (original =s0 resolution),
  * multi-candidate fallback stepping, and optional CSS backdrop-filter blurred placeholder.
  */
 export function ResilientImage({
@@ -138,6 +214,7 @@ export function ResilientImage({
   blurPlaceholder = false,
   placeholderColor,
   priority = false,
+  onDimensionsLoaded,
 }: ResilientImageProps) {
   const imgRef = useRef<HTMLImageElement>(null);
   const candidates = useMemo(() => resolveImageCandidates(src, fallbackSrc), [src, fallbackSrc]);
@@ -157,6 +234,10 @@ export function ResilientImage({
     if (!blurPlaceholder) {
       setIsLoaded(true);
       setShowPlaceholder(false);
+      const img = imgRef.current;
+      if (img && img.complete && img.naturalWidth > 0 && onDimensionsLoaded) {
+        onDimensionsLoaded({ width: img.naturalWidth, height: img.naturalHeight });
+      }
       return;
     }
 
@@ -164,12 +245,15 @@ export function ResilientImage({
     if (img && img.complete && img.naturalWidth > 0) {
       setIsLoaded(true);
       setShowPlaceholder(false);
+      if (onDimensionsLoaded) {
+        onDimensionsLoaded({ width: img.naturalWidth, height: img.naturalHeight });
+      }
       return;
     }
 
     setIsLoaded(false);
     setShowPlaceholder(true);
-  }, [activeSrc, blurPlaceholder]);
+  }, [activeSrc, blurPlaceholder, onDimensionsLoaded]);
 
   useEffect(() => {
     if (!blurPlaceholder || !isLoaded || !showPlaceholder) return;
@@ -178,6 +262,14 @@ export function ResilientImage({
     }, 520);
     return () => window.clearTimeout(timer);
   }, [blurPlaceholder, isLoaded, showPlaceholder]);
+
+  const handleImageLoad = (e: React.SyntheticEvent<HTMLImageElement>) => {
+    setIsLoaded(true);
+    const target = e.currentTarget;
+    if (target.naturalWidth > 0 && onDimensionsLoaded) {
+      onDimensionsLoaded({ width: target.naturalWidth, height: target.naturalHeight });
+    }
+  };
 
   const handleImageError = () => {
     if (candidateIndex + 1 < candidates.length) {
@@ -207,6 +299,11 @@ export function ResilientImage({
     );
   }
 
+  const mergedStyle: React.CSSProperties = {
+    imageRendering: 'auto',
+    ...style,
+  };
+
   if (!blurPlaceholder) {
     return (
       <img
@@ -214,9 +311,10 @@ export function ResilientImage({
         src={activeSrc}
         alt={alt}
         referrerPolicy="no-referrer"
+        onLoad={handleImageLoad}
         onError={handleImageError}
         className={className}
-        style={style}
+        style={mergedStyle}
         loading={priority ? 'eager' : 'lazy'}
         decoding="async"
         fetchPriority={priority ? 'high' : 'auto'}
@@ -246,12 +344,12 @@ export function ResilientImage({
         src={activeSrc}
         alt={alt}
         referrerPolicy="no-referrer"
-        onLoad={() => setIsLoaded(true)}
+        onLoad={handleImageLoad}
         onError={handleImageError}
         className={`${className} transition-[opacity,transform] duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] ${
           isLoaded ? 'opacity-100' : 'opacity-0 scale-[1.04]'
         }`}
-        style={style}
+        style={mergedStyle}
         loading={priority ? 'eager' : 'lazy'}
         decoding="async"
         fetchPriority={priority ? 'high' : 'auto'}

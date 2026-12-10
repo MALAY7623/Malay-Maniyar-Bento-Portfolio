@@ -1,11 +1,6 @@
-export type NavSectionId = 'about' | 'contact' | 'design-work' | 'ugc-reels' | 'clients';
+export type NavSectionId = 'about' | 'ugc-reels' | 'design-work' | 'clients' | 'contact';
 
-export type DesignCategory =
-  | 'All Projects'
-  | 'Brand Identity'
-  | 'Posters & Campaigns'
-  | 'Digital E-Books'
-  | 'AI Visuals & Portraits';
+export type DesignCategory = string;
 
 export type UgcPlatform = 'Instagram Reels' | 'YouTube Shorts' | 'Ad Creative';
 
@@ -86,6 +81,7 @@ export interface RetouchingConfig {
   title: string;
   subtitle: string;
   imageUrl: string;
+  beforeImageUrl?: string;
   workflowSummary: string;
   toolsSummary: string;
 }
@@ -97,6 +93,8 @@ export interface SiteConfig {
   showreel: ShowreelConfig;
   sections: SectionCopyConfig;
   retouching: RetouchingConfig;
+  designCategories: string[];
+  visibleSections: NavSectionId[];
 }
 
 export interface UgcReel {
@@ -132,10 +130,11 @@ export interface DesignProject {
   id: string;
   title: string;
   subtitle: string;
-  category: Exclude<DesignCategory, 'All Projects'>;
+  category: string;
   year: string;
   client: string;
   imageUrl: string;
+  beforeImageUrl?: string;
   aspectClass: DesignAspectClass;
   columnSpan?: 'default' | 'wide';
   palette: ColorSwatch[];

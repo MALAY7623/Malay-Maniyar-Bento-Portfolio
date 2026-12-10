@@ -5,8 +5,8 @@ const GOOGLE_DRIVE_ID_RE = /^[a-zA-Z0-9_-]{10,}$/;
  * - https://drive.google.com/file/d/<ID>/view?usp=sharing
  * - https://drive.google.com/open?id=<ID>
  * - https://drive.google.com/uc?export=download&id=<ID> (including malformed trailing ?v=3)
- * - https://drive.google.com/thumbnail?id=<ID>&sz=w1000
- * - https://lh3.googleusercontent.com/d/<ID>=w1000
+ * - https://drive.google.com/thumbnail?id=<ID>&sz=w4096
+ * - https://lh3.googleusercontent.com/d/<ID>=s0
  */
 export function extractGoogleDriveFileId(rawUrl: string): string | null {
   const trimmed = (rawUrl || '').trim();
@@ -57,10 +57,12 @@ export function extractGoogleDriveFileId(rawUrl: string): string | null {
 }
 
 /**
- * Converts Google Drive sharing/download URLs into a reliable direct image endpoint
+ * Converts Google Drive sharing/download URLs into an original-resolution direct image endpoint (`=s0`)
  * and cleans up accidental duplicate `?` query separators in HTTP(S) URLs.
+ * If an explicit positive `width` is provided, requests `=w<width>`; when `width` is omitted or 0,
+ * requests `=s0` (unscaled original resolution).
  */
-export function normalizeImageUrl(rawUrl: string, width = 1000): string {
+export function normalizeImageUrl(rawUrl: string, width = 0): string {
   const trimmed = (rawUrl || '').trim();
   if (!trimmed) return '';
 
@@ -70,8 +72,11 @@ export function normalizeImageUrl(rawUrl: string, width = 1000): string {
 
   const driveId = extractGoogleDriveFileId(trimmed);
   if (driveId) {
-    const safeWidth = Math.max(200, Math.min(2400, Math.round(width)));
-    return `https://lh3.googleusercontent.com/d/${driveId}=w${safeWidth}`;
+    if (width > 0) {
+      const safeWidth = Math.max(200, Math.min(4096, Math.round(width)));
+      return `https://lh3.googleusercontent.com/d/${driveId}=w${safeWidth}`;
+    }
+    return `https://lh3.googleusercontent.com/d/${driveId}=s0`;
   }
 
   // Fix accidentally concatenated query strings like `url?a=1?v=2` -> `url?a=1&v=2`
@@ -89,8 +94,8 @@ export function normalizeImageUrl(rawUrl: string, width = 1000): string {
 
 /**
  * Produces an ordered, deduplicated list of image URLs to try sequentially on load errors.
- * For Google Drive assets, tries `lh3.googleusercontent.com` first, then `drive.google.com/thumbnail`,
- * and finally the optional local fallback asset.
+ * For Google Drive assets, tries original resolution (`=s0`) first, then 4K (`=w4096`),
+ * then `drive.google.com/thumbnail?id=<id>&sz=w4096`, and finally the optional local fallback asset.
  */
 export function resolveImageCandidates(rawUrl: string, fallbackUrl?: string): string[] {
   const candidates: string[] = [];
@@ -105,8 +110,9 @@ export function resolveImageCandidates(rawUrl: string, fallbackUrl?: string): st
   const driveId = extractGoogleDriveFileId(trimmed);
 
   if (driveId) {
-    pushUnique(`https://lh3.googleusercontent.com/d/${driveId}=w1000`);
-    pushUnique(`https://drive.google.com/thumbnail?id=${driveId}&sz=w1000`);
+    pushUnique(`https://lh3.googleusercontent.com/d/${driveId}=s0`);
+    pushUnique(`https://lh3.googleusercontent.com/d/${driveId}=w4096`);
+    pushUnique(`https://drive.google.com/thumbnail?id=${driveId}&sz=w4096`);
   } else if (trimmed) {
     pushUnique(normalizeImageUrl(trimmed));
   }

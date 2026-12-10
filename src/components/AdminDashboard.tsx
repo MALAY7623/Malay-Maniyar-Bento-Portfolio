@@ -1,5 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import {
+  ArrowDown,
+  ArrowUp,
   Check,
   CloudUpload,
   Eye,
@@ -8,6 +10,7 @@ import {
   Image as ImageIcon,
   Inbox,
   LayoutGrid,
+  Loader2,
   LogOut,
   Mail,
   Palette,
@@ -20,8 +23,9 @@ import {
   Upload,
 } from 'lucide-react';
 import {
+  DEFAULT_DESIGN_CATEGORIES,
   DEFAULT_THEME_PALETTE,
-  DESIGN_CATEGORIES,
+  DEFAULT_VISIBLE_SECTIONS,
   FALLBACK_PORTRAIT_URL,
 } from '../data/portfolioData';
 import { ResilientImage } from './BentoPrimitives';
@@ -49,13 +53,18 @@ import type {
   DesignAspectClass,
   DesignProject,
   InquiryStatus,
+  NavSectionId,
   ProjectInquiryRecord,
   SiteConfig,
   ThemePalette,
   UgcPlatform,
   UgcReel,
 } from '../types/portfolio';
-import { compressImageFileToDataUrl } from '../utils/cmsUtils';
+import {
+  compressImageFileToDataUrl,
+  sanitizeDesignCategories,
+  sanitizeVisibleSections,
+} from '../utils/cmsUtils';
 import { normalizeImageUrl } from '../utils/imageUrl';
 
 type AdminTab =
@@ -89,6 +98,35 @@ const PALETTE_FIELDS: { key: keyof ThemePalette; label: string; hint: string }[]
   { key: 'darkSurface', label: 'Charcoal Tile', hint: 'Clients bento tile surface' },
   { key: 'obsidianSurface', label: 'Obsidian Surface', hint: 'Showreel frame, sphere & footer' },
   { key: 'lilacBackdrop', label: 'Portrait Backdrop', hint: 'Circular frame behind portrait' },
+];
+
+const CORE_SECTION_META: { id: NavSectionId; label: string; description: string; locked?: boolean }[] = [
+  {
+    id: 'about',
+    label: 'About Me / Hero Bento',
+    description: 'Primary hero introduction, portrait, and showreel bento grid (always anchored at top).',
+    locked: true,
+  },
+  {
+    id: 'ugc-reels',
+    label: 'UGC Video Reels',
+    description: 'Short-form 9:16 vertical UGC showcase with hook breakdowns and interactive playback.',
+  },
+  {
+    id: 'design-work',
+    label: 'Design Work & Retouching',
+    description: 'Filterable graphic design gallery, custom category tabs, and before/after retouching slider.',
+  },
+  {
+    id: 'clients',
+    label: 'Clients & Capabilities',
+    description: 'Core creative capabilities, deliverables breakdown, and brand collaboration metrics.',
+  },
+  {
+    id: 'contact',
+    label: 'Contact & About Footer',
+    description: 'Editorial bio card, social channels, and direct project inquiry call-to-action.',
+  },
 ];
 
 const EMPTY_CUSTOM_SECTION: Omit<CustomSection, 'id'> = {
@@ -130,6 +168,7 @@ const EMPTY_DESIGN_PROJECT: Omit<DesignProject, 'id'> = {
   year: '2026',
   client: '',
   imageUrl: '/src/assets/images/design_brand_identity_1795169924996.jpg',
+  beforeImageUrl: '',
   aspectClass: 'aspect-[4/3]',
   palette: [
     { name: 'Primary', hex: '#8A85E8' },
@@ -157,28 +196,34 @@ function ImageField({
   value,
   onChange,
   onNotify,
-  maxWidth = 1100,
+  onImageUploaded,
+  maxWidth = 3840,
   circular = false,
   fallbackSrc,
+  allowClear = false,
 }: {
   label: string;
   value: string;
   onChange: (next: string) => void;
   onNotify: (msg: string, isError?: boolean) => void;
+  onImageUploaded?: (dataUrl: string) => void;
   maxWidth?: number;
   circular?: boolean;
   fallbackSrc?: string;
+  allowClear?: boolean;
 }) {
   const [uploading, setUploading] = useState(false);
+  const [dimensions, setDimensions] = useState<{ width: number; height: number } | null>(null);
 
   const handleFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
     setUploading(true);
     try {
-      const dataUrl = await compressImageFileToDataUrl(file, maxWidth, 0.8);
+      const dataUrl = await compressImageFileToDataUrl(file, maxWidth, 0.92);
       onChange(dataUrl);
-      onNotify('Image optimized and ready to save.');
+      onNotify('Original-resolution image processed and ready to save.');
+      onImageUploaded?.(dataUrl);
     } catch (err) {
       onNotify(err instanceof Error ? err.message : 'Image upload failed.', true);
     } finally {
@@ -191,45 +236,159 @@ function ImageField({
     const normalized = normalizeImageUrl(value);
     if (normalized && normalized !== value) {
       onChange(normalized);
-      onNotify('Google Drive or image link automatically normalized for direct display.');
+      onNotify('Google Drive or image link normalized for original-resolution display.');
     }
   };
 
   return (
     <div className="space-y-2">
-      <label className="block text-xs font-bold text-[#111111]">{label}</label>
+      <div className="flex items-center justify-between gap-2">
+        <label className="block text-xs font-bold text-[#111111]">{label}</label>
+        {dimensions && value && (
+          <span className="text-[10px] font-mono text-[#66666D]">
+            {dimensions.width} × {dimensions.height} px
+          </span>
+        )}
+      </div>
       <div className="flex flex-col sm:flex-row gap-2.5">
         <input
           type="text"
           value={value}
           onChange={(e) => onChange(e.target.value)}
           onBlur={handleUrlBlur}
-          placeholder="Paste image URL, Google Drive share link, or upload"
+          placeholder="Paste image URL, Google Drive share link, or upload original file"
           className="flex-1 min-w-0 px-3.5 py-2.5 rounded-xl bg-white border border-black/12 text-xs text-[#111111] focus:outline-none focus:ring-2 focus:ring-[var(--periwinkle)]"
         />
-        <label className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-[#ECECEE] hover:bg-[#111111] hover:text-white text-xs font-bold text-[#111111] transition-colors cursor-pointer whitespace-nowrap shrink-0">
-          <Upload className="w-3.5 h-3.5" aria-hidden="true" />
-          <span>{uploading ? 'Optimizing...' : 'Upload Photo'}</span>
-          <input type="file" accept="image/*" onChange={handleFile} className="sr-only" />
-        </label>
+        <div className="flex items-center gap-1.5 shrink-0">
+          <label className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-[#ECECEE] hover:bg-[#111111] hover:text-white text-xs font-bold text-[#111111] transition-colors cursor-pointer whitespace-nowrap">
+            <Upload className="w-3.5 h-3.5" aria-hidden="true" />
+            <span>{uploading ? 'Processing...' : 'Upload Image'}</span>
+            <input type="file" accept="image/*" onChange={handleFile} className="sr-only" />
+          </label>
+          {allowClear && value && (
+            <button
+              type="button"
+              onClick={() => {
+                onChange('');
+                setDimensions(null);
+              }}
+              className="px-2.5 py-2.5 rounded-xl bg-[#FFF2F2] hover:bg-[#C52929] text-[#C52929] hover:text-white text-xs font-bold transition-colors cursor-pointer"
+              title="Clear image"
+            >
+              Clear
+            </button>
+          )}
+        </div>
       </div>
       {value && (
         <div
           className={
             circular
               ? 'w-20 h-20 rounded-full overflow-hidden border border-black/10 bg-[var(--lilac-backdrop)]'
-              : 'w-24 h-16 rounded-xl overflow-hidden border border-black/10 bg-[#EAEAEA]'
+              : 'max-w-[180px] rounded-xl overflow-hidden border border-black/10 bg-[#121214]'
           }
         >
           <ResilientImage
             src={value}
             fallbackSrc={fallbackSrc}
             alt={label}
-            className="w-full h-full object-cover object-top"
+            className={
+              circular
+                ? 'w-full h-full object-cover object-top'
+                : 'w-full h-auto max-h-28 object-contain block'
+            }
             fallbackTitle={label}
+            onDimensionsLoaded={setDimensions}
           />
         </div>
       )}
+    </div>
+  );
+}
+
+function AdminBeforeAfterPreview({
+  afterSrc,
+  beforeSrc,
+  title,
+}: {
+  afterSrc: string;
+  beforeSrc?: string;
+  title: string;
+}) {
+  const [splitPercent, setSplitPercent] = useState(50);
+  const hasDedicatedBefore = Boolean(beforeSrc && beforeSrc.trim().length > 0);
+  if (!afterSrc) return null;
+
+  return (
+    <div className="rounded-2xl bg-[#121214] border border-black/12 p-4 space-y-3 text-white">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <p className="text-xs font-bold text-white">
+            Live Before &amp; After Interactive Comparison Preview
+          </p>
+          <p className="text-[11px] text-white/65">
+            {hasDedicatedBefore
+              ? 'Comparing uploaded Before image vs After image at original resolution'
+              : 'Showing simulated raw flat pass vs After image (upload a Before image for 2-image comparison)'}
+          </p>
+        </div>
+        <span className="font-mono text-xs text-[#FFC966] tabular-nums">
+          Split: {splitPercent}%
+        </span>
+      </div>
+
+      <div className="relative w-full max-h-[320px] rounded-xl overflow-hidden bg-[#0B0B0D] select-none flex items-center justify-center">
+        <ResilientImage
+          src={afterSrc}
+          alt={`${title} after`}
+          className="w-full h-auto max-h-[320px] object-contain block"
+          fallbackTitle={title || 'After'}
+        />
+        <div
+          aria-hidden="true"
+          className="absolute inset-0 overflow-hidden flex items-center justify-center"
+          style={{ clipPath: `inset(0 ${100 - splitPercent}% 0 0)` }}
+        >
+          {hasDedicatedBefore ? (
+            <ResilientImage
+              src={beforeSrc!}
+              alt={`${title} before`}
+              className="w-full h-auto max-h-[320px] object-contain block"
+              fallbackTitle={`${title || 'Image'} Before`}
+            />
+          ) : (
+            <div className="w-full h-full grayscale contrast-75 brightness-90 saturate-50 flex items-center justify-center">
+              <ResilientImage
+                src={afterSrc}
+                alt={`${title} raw pass`}
+                className="w-full h-auto max-h-[320px] object-contain block"
+                fallbackTitle={title || 'Before'}
+              />
+            </div>
+          )}
+        </div>
+        <div
+          aria-hidden="true"
+          className="absolute top-0 bottom-0 w-[2px] bg-white shadow-[0_0_10px_rgba(0,0,0,0.6)] pointer-events-none"
+          style={{ left: `${splitPercent}%` }}
+        />
+        <div className="absolute top-2.5 left-2.5 px-2.5 py-1 rounded-md bg-black/65 text-[10px] font-bold text-white/90 pointer-events-none">
+          Before
+        </div>
+        <div className="absolute top-2.5 right-2.5 px-2.5 py-1 rounded-md bg-[#8A85E8]/90 text-[10px] font-bold text-white pointer-events-none">
+          After
+        </div>
+      </div>
+
+      <input
+        type="range"
+        min={5}
+        max={95}
+        value={splitPercent}
+        onChange={(e) => setSplitPercent(Number(e.target.value))}
+        aria-label="Preview before and after split"
+        className="w-full accent-[#8A85E8] h-1.5 cursor-pointer"
+      />
     </div>
   );
 }
@@ -251,6 +410,13 @@ export function AdminDashboard({
   const [saving, setSaving] = useState(false);
   const [toast, setToast] = useState<{ text: string; isError?: boolean } | null>(null);
 
+  // AI Auto-Fill State
+  const [aiLoadingKind, setAiLoadingKind] = useState<'design' | 'ugc' | 'section' | null>(null);
+  const [autoFillOnUpload, setAutoFillOnUpload] = useState<boolean>(true);
+
+  // Design Category Manager State
+  const [newCategoryInput, setNewCategoryInput] = useState('');
+
   // Structured New Content Builder State
   const [editingSectionId, setEditingSectionId] = useState<string | null>(null);
   const [sectionDraft, setSectionDraft] = useState<Omit<CustomSection, 'id'>>(EMPTY_CUSTOM_SECTION);
@@ -271,11 +437,289 @@ export function AdminDashboard({
     setDraftConfig(siteConfig);
   }, [siteConfig]);
 
+  const activeCategories = sanitizeDesignCategories(
+    draftConfig.designCategories ?? DEFAULT_DESIGN_CATEGORIES,
+  );
+  const activeVisibleSections = sanitizeVisibleSections(
+    draftConfig.visibleSections ?? DEFAULT_VISIBLE_SECTIONS,
+  );
+
   const notify = (text: string, isError = false) => {
     setToast({ text, isError });
     window.setTimeout(() => {
       setToast((prev) => (prev?.text === text ? null : prev));
-    }, 3600);
+    }, 4200);
+  };
+
+  // --- AI Auto-Fill Details Handler ---
+  const handleAiAutoFill = async (
+    kind: 'design' | 'ugc' | 'section',
+    overrideImageUrl?: string,
+  ) => {
+    setAiLoadingKind(kind);
+    try {
+      const payload =
+        kind === 'design'
+          ? {
+              kind: 'design',
+              title: designDraft.title,
+              subtitle: designDraft.subtitle,
+              client: designDraft.client,
+              category: designDraft.category,
+              imageUrl: overrideImageUrl ?? designDraft.imageUrl,
+              notes: designDraft.rationale,
+              categories: activeCategories,
+            }
+          : kind === 'ugc'
+            ? {
+                kind: 'ugc',
+                title: reelDraft.title,
+                client: reelDraft.client,
+                platform: reelDraft.platform,
+                imageUrl: overrideImageUrl ?? reelDraft.thumbnailUrl,
+                notes: `${reelDraft.hookLine} ${reelDraft.campaignBrief}`.trim(),
+              }
+            : {
+                kind: 'section',
+                title: sectionDraft.heading,
+                subtitle: sectionDraft.eyebrow,
+                imageUrl: overrideImageUrl ?? sectionDraft.imageUrl,
+                notes: sectionDraft.body,
+              };
+
+      const res = await fetch('/api/ai/project-details', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      const json = await res.json();
+      if (!res.ok || !json?.details) {
+        throw new Error(json?.error || 'AI auto-fill request failed.');
+      }
+      const d = json.details;
+
+      if (kind === 'design') {
+        setDesignDraft((prev) => ({
+          ...prev,
+          imageUrl: overrideImageUrl ?? prev.imageUrl,
+          title: typeof d.title === 'string' && d.title.trim() ? d.title.trim() : prev.title,
+          subtitle:
+            typeof d.subtitle === 'string' && d.subtitle.trim() ? d.subtitle.trim() : prev.subtitle,
+          client: typeof d.client === 'string' && d.client.trim() ? d.client.trim() : prev.client,
+          category:
+            typeof d.category === 'string' && activeCategories.includes(d.category.trim())
+              ? d.category.trim()
+              : prev.category || activeCategories[0],
+          year: typeof d.year === 'string' && d.year.trim() ? d.year.trim() : prev.year,
+          aspectClass: [
+            'aspect-[4/3]',
+            'aspect-[3/4]',
+            'aspect-[16/10]',
+            'aspect-square',
+          ].includes(d.aspectClass)
+            ? (d.aspectClass as DesignAspectClass)
+            : prev.aspectClass,
+          tools:
+            Array.isArray(d.tools) && d.tools.length > 0
+              ? d.tools.map((t: unknown) => String(t).trim()).filter(Boolean)
+              : prev.tools,
+          deliverables:
+            typeof d.deliverables === 'string' && d.deliverables.trim()
+              ? d.deliverables.trim()
+              : prev.deliverables,
+          rationale:
+            typeof d.rationale === 'string' && d.rationale.trim()
+              ? d.rationale.trim()
+              : prev.rationale,
+          palette:
+            Array.isArray(d.palette) && d.palette.length > 0
+              ? d.palette
+                  .slice(0, 5)
+                  .map((sw: { name?: string; hex?: string }, idx: number) => ({
+                    name: String(sw?.name || `Swatch ${idx + 1}`).slice(0, 40),
+                    hex: /^#[0-9A-Fa-f]{6}$/.test(String(sw?.hex || ''))
+                      ? String(sw.hex).toUpperCase()
+                      : '#8A85E8',
+                  }))
+              : prev.palette,
+        }));
+        notify('AI auto-filled design project details — review and edit any field before saving.');
+      } else if (kind === 'ugc') {
+        setReelDraft((prev) => ({
+          ...prev,
+          thumbnailUrl: overrideImageUrl ?? prev.thumbnailUrl,
+          title: typeof d.title === 'string' && d.title.trim() ? d.title.trim() : prev.title,
+          client: typeof d.client === 'string' && d.client.trim() ? d.client.trim() : prev.client,
+          platform: ['Instagram Reels', 'YouTube Shorts', 'Ad Creative'].includes(d.platform)
+            ? (d.platform as UgcPlatform)
+            : prev.platform,
+          durationSeconds:
+            typeof d.durationSeconds === 'number' && d.durationSeconds >= 5 && d.durationSeconds <= 180
+              ? Math.round(d.durationSeconds)
+              : prev.durationSeconds,
+          accentColor: /^#[0-9A-Fa-f]{6}$/.test(String(d.accentColor || ''))
+            ? String(d.accentColor).toUpperCase()
+            : prev.accentColor,
+          hookLine:
+            typeof d.hookLine === 'string' && d.hookLine.trim() ? d.hookLine.trim() : prev.hookLine,
+          campaignBrief:
+            typeof d.campaignBrief === 'string' && d.campaignBrief.trim()
+              ? d.campaignBrief.trim()
+              : prev.campaignBrief,
+          hookStrategy:
+            typeof d.hookStrategy === 'string' && d.hookStrategy.trim()
+              ? d.hookStrategy.trim()
+              : prev.hookStrategy,
+          editingBreakdown:
+            Array.isArray(d.editingBreakdown) && d.editingBreakdown.length > 0
+              ? d.editingBreakdown.map((b: unknown) => String(b).trim()).filter(Boolean)
+              : prev.editingBreakdown,
+          deliverables:
+            typeof d.deliverables === 'string' && d.deliverables.trim()
+              ? d.deliverables.trim()
+              : prev.deliverables,
+        }));
+        notify('AI auto-filled UGC reel details — review and edit any field before saving.');
+      } else {
+        setSectionDraft((prev) => ({
+          ...prev,
+          imageUrl: overrideImageUrl ?? prev.imageUrl,
+          eyebrow:
+            typeof d.eyebrow === 'string' && d.eyebrow.trim() ? d.eyebrow.trim() : prev.eyebrow,
+          heading:
+            typeof d.heading === 'string' && d.heading.trim() ? d.heading.trim() : prev.heading,
+          body: typeof d.body === 'string' && d.body.trim() ? d.body.trim() : prev.body,
+          ctaLabel:
+            typeof d.ctaLabel === 'string' && d.ctaLabel.trim() ? d.ctaLabel.trim() : prev.ctaLabel,
+          items:
+            Array.isArray(d.items) && d.items.length > 0
+              ? d.items.slice(0, 6).map(
+                  (
+                    item: { badge?: string; title?: string; description?: string },
+                    idx: number,
+                  ) => ({
+                    badge: String(item?.badge || `0${idx + 1}`).slice(0, 24),
+                    title: String(item?.title || `Highlight ${idx + 1}`).slice(0, 120),
+                    description: String(item?.description || '').slice(0, 420),
+                    imageUrl: prev.items[idx]?.imageUrl || '',
+                  }),
+                )
+              : prev.items,
+        }));
+        notify('AI auto-filled section content — review and edit any field before publishing.');
+      }
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Could not auto-fill with AI.', true);
+    } finally {
+      setAiLoadingKind(null);
+    }
+  };
+
+  // --- Design Work Categories Manager ---
+  const persistDesignCategories = async (nextCategories: string[], message: string) => {
+    const cleaned = sanitizeDesignCategories(nextCategories);
+    const nextConfig: SiteConfig = { ...draftConfig, designCategories: cleaned };
+    setDraftConfig(nextConfig);
+    setSaving(true);
+    try {
+      await saveSiteConfig(nextConfig);
+      notify(message);
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Failed to update categories.', true);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleAddDesignCategory = async () => {
+    const trimmed = newCategoryInput.trim();
+    if (!trimmed) {
+      notify('Enter a category name to add.', true);
+      return;
+    }
+    if (trimmed.toLowerCase() === 'all projects') {
+      notify('"All Projects" is automatically included as the default filter.', true);
+      return;
+    }
+    if (activeCategories.some((c) => c.toLowerCase() === trimmed.toLowerCase())) {
+      notify('That category already exists in the Design Work gallery.', true);
+      return;
+    }
+    if (activeCategories.length >= 16) {
+      notify('Maximum of 16 design categories reached.', true);
+      return;
+    }
+    setNewCategoryInput('');
+    await persistDesignCategories(
+      [...activeCategories, trimmed],
+      `Category "${trimmed}" added to Design Work gallery.`,
+    );
+  };
+
+  const handleRemoveDesignCategory = async (categoryToRemove: string) => {
+    if (activeCategories.length <= 1) {
+      notify('At least one category must remain in the Design Work gallery.', true);
+      return;
+    }
+    const next = activeCategories.filter((c) => c !== categoryToRemove);
+    await persistDesignCategories(next, `Category "${categoryToRemove}" removed.`);
+  };
+
+  const handleMoveDesignCategory = async (index: number, direction: -1 | 1) => {
+    const targetIndex = index + direction;
+    if (targetIndex < 0 || targetIndex >= activeCategories.length) return;
+    const next = [...activeCategories];
+    const [moved] = next.splice(index, 1);
+    next.splice(targetIndex, 0, moved);
+    await persistDesignCategories(next, `Design gallery category order updated.`);
+  };
+
+  // --- Core Portfolio Sections Manager (Add, Remove & Reorder) ---
+  const persistVisibleSections = async (nextSections: NavSectionId[], message: string) => {
+    const cleaned = sanitizeVisibleSections(nextSections);
+    const nextConfig: SiteConfig = { ...draftConfig, visibleSections: cleaned };
+    setDraftConfig(nextConfig);
+    setSaving(true);
+    try {
+      await saveSiteConfig(nextConfig);
+      notify(message);
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Failed to update portfolio sections.', true);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleToggleCoreSection = async (sectionId: NavSectionId) => {
+    if (sectionId === 'about') {
+      notify('The Hero / About Me section is always active at the top of the portfolio.', true);
+      return;
+    }
+    const exists = activeVisibleSections.includes(sectionId);
+    const meta = CORE_SECTION_META.find((m) => m.id === sectionId);
+    if (exists) {
+      const next = activeVisibleSections.filter((id) => id !== sectionId);
+      await persistVisibleSections(
+        next,
+        `Removed "${meta?.label || sectionId}" from live site & navigation menu.`,
+      );
+    } else {
+      const next = [...activeVisibleSections, sectionId];
+      await persistVisibleSections(
+        next,
+        `Added "${meta?.label || sectionId}" back to live site & navigation menu.`,
+      );
+    }
+  };
+
+  const handleMoveCoreSection = async (index: number, direction: -1 | 1) => {
+    if (index === 0) return; // 'about' stays at index 0
+    const targetIndex = index + direction;
+    if (targetIndex < 1 || targetIndex >= activeVisibleSections.length) return;
+    const next = [...activeVisibleSections];
+    const [moved] = next.splice(index, 1);
+    next.splice(targetIndex, 0, moved);
+    await persistVisibleSections(next, 'Core portfolio section order updated live.');
   };
 
   const handleSeedCloud = async () => {
@@ -360,6 +804,23 @@ export function AdminDashboard({
     }
   };
 
+  const handleMoveCustomSection = async (index: number, direction: -1 | 1) => {
+    const targetIndex = index + direction;
+    if (targetIndex < 0 || targetIndex >= customSections.length) return;
+    const current = customSections[index];
+    const swapWith = customSections[targetIndex];
+    setSaving(true);
+    try {
+      await saveCustomSection({ ...current, sortOrder: targetIndex }, targetIndex);
+      await saveCustomSection({ ...swapWith, sortOrder: index }, index);
+      notify('Custom section order updated.');
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Could not reorder section.', true);
+    } finally {
+      setSaving(false);
+    }
+  };
+
   const handleDeleteSection = async (id: string) => {
     setSaving(true);
     try {
@@ -429,7 +890,11 @@ export function AdminDashboard({
         designDraft.sortOrder ?? designProjects.length,
       );
       setEditingDesignId(null);
-      setDesignDraft({ ...EMPTY_DESIGN_PROJECT, sortOrder: designProjects.length });
+      setDesignDraft({
+        ...EMPTY_DESIGN_PROJECT,
+        category: activeCategories[0] || 'Brand Identity',
+        sortOrder: designProjects.length,
+      });
       notify(editingDesignId ? 'Design project updated.' : 'New design project added.');
     } catch (err) {
       notify(err instanceof Error ? err.message : 'Failed to save design project.', true);
@@ -444,7 +909,10 @@ export function AdminDashboard({
       await deleteDesignProject(id);
       if (editingDesignId === id) {
         setEditingDesignId(null);
-        setDesignDraft(EMPTY_DESIGN_PROJECT);
+        setDesignDraft({
+          ...EMPTY_DESIGN_PROJECT,
+          category: activeCategories[0] || 'Brand Identity',
+        });
       }
       notify('Design project deleted.');
     } catch (err) {
@@ -498,14 +966,14 @@ export function AdminDashboard({
     { id: 'content', label: 'Site & Hero', icon: <Type className="w-4 h-4" /> },
     {
       id: 'new-sections',
-      label: 'New Content Builder',
+      label: 'Sections Manager',
       icon: <LayoutGrid className="w-4 h-4" />,
-      badge: customSections.length || undefined,
+      badge: customSections.length + activeVisibleSections.length,
     },
     { id: 'ugc', label: 'UGC Reels', icon: <Film className="w-4 h-4" />, badge: ugcReels.length },
     {
       id: 'design',
-      label: 'Design Work',
+      label: 'Design Work & Categories',
       icon: <ImageIcon className="w-4 h-4" />,
       badge: designProjects.length,
     },
@@ -530,6 +998,10 @@ export function AdminDashboard({
       return { ...prev, items: nextItems };
     });
   };
+
+  const categorySelectOptions = activeCategories.includes(designDraft.category)
+    ? activeCategories
+    : [designDraft.category, ...activeCategories].filter(Boolean);
 
   return (
     <div className="py-5 sm:py-8 space-y-6">
@@ -806,7 +1278,7 @@ export function AdminDashboard({
             </div>
 
             <ImageField
-              label="Hero Portrait Photo"
+              label="Hero Portrait Photo (Original Resolution)"
               value={draftConfig.profile.portraitUrl}
               onChange={(url) =>
                 setDraftConfig((prev) => ({
@@ -815,7 +1287,7 @@ export function AdminDashboard({
                 }))
               }
               onNotify={notify}
-              maxWidth={900}
+              maxWidth={3840}
               circular
               fallbackSrc={FALLBACK_PORTRAIT_URL}
             />
@@ -1043,9 +1515,9 @@ export function AdminDashboard({
                   className="w-full px-3.5 py-2.5 rounded-xl bg-[#F7F7F8] border border-black/10 text-xs"
                 />
               </div>
-              <div className="sm:col-span-2">
+              <div className="sm:col-span-2 grid grid-cols-1 sm:grid-cols-2 gap-4 rounded-2xl bg-[#F7F7F8] border border-black/10 p-4">
                 <ImageField
-                  label="Before / After Retouching Image"
+                  label="After / Retouched Final Image (Original Resolution)"
                   value={draftConfig.retouching.imageUrl}
                   onChange={(url) =>
                     setDraftConfig((prev) => ({
@@ -1055,6 +1527,25 @@ export function AdminDashboard({
                   }
                   onNotify={notify}
                 />
+                <ImageField
+                  label="Before / Raw Unretouched Image (Optional — enables 2-image comparison)"
+                  value={draftConfig.retouching.beforeImageUrl || ''}
+                  onChange={(url) =>
+                    setDraftConfig((prev) => ({
+                      ...prev,
+                      retouching: { ...prev.retouching, beforeImageUrl: url },
+                    }))
+                  }
+                  onNotify={notify}
+                  allowClear
+                />
+                <div className="sm:col-span-2">
+                  <AdminBeforeAfterPreview
+                    afterSrc={draftConfig.retouching.imageUrl}
+                    beforeSrc={draftConfig.retouching.beforeImageUrl}
+                    title={draftConfig.retouching.title}
+                  />
+                </div>
               </div>
               <div>
                 <label className="block text-xs font-bold text-[#111111] mb-1">Footer Bio Heading</label>
@@ -1132,351 +1623,561 @@ export function AdminDashboard({
       )}
 
       {/* ====================================================================
-          TAB 3: STRUCTURED NEW CONTENT BUILDER (PHONE + PC OPTIMIZED)
+          TAB 3: SECTIONS MANAGER (CORE SECTIONS + STRUCTURED CUSTOM SECTIONS)
           ==================================================================== */}
       {activeTab === 'new-sections' && (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-          {/* Builder Form */}
-          <form
-            onSubmit={handleSaveSection}
-            className="lg:col-span-7 rounded-[26px] bg-white border border-black/[0.06] p-5 sm:p-7 space-y-5"
-          >
-            <div className="flex items-center justify-between gap-3">
+        <div className="space-y-6">
+          {/* Core Portfolio Sections Manager (Add, Remove & Reorder Core Sections) */}
+          <div className="rounded-[26px] bg-white border border-black/[0.06] p-5 sm:p-7 space-y-5">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div>
                 <h2 className="text-lg font-extrabold text-[#111111]">
-                  {editingSectionId ? 'Edit Structured Section' : 'Add New Structured Content'}
+                  Core Portfolio Sections (Add, Remove &amp; Reorder)
                 </h2>
                 <p className="text-xs text-[#55555B] mt-0.5">
-                  Automatically formatted in clean responsive grids for both phone &amp; PC screens.
+                  Control which main sections appear on the live portfolio and in the navigation
+                  menu, and change their vertical order.
                 </p>
               </div>
-              {editingSectionId && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setEditingSectionId(null);
-                    setSectionDraft(EMPTY_CUSTOM_SECTION);
-                  }}
-                  className="px-3 py-1.5 rounded-lg bg-[#ECECEE] text-xs font-bold cursor-pointer"
-                >
-                  Cancel Edit
-                </button>
-              )}
+              <button
+                type="button"
+                disabled={saving}
+                onClick={() =>
+                  persistVisibleSections(
+                    DEFAULT_VISIBLE_SECTIONS,
+                    'All core sections restored in default order.',
+                  )
+                }
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#ECECEE] hover:bg-[#111111] hover:text-white text-xs font-bold text-[#111111] cursor-pointer self-start sm:self-auto"
+              >
+                <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Restore Default Sections</span>
+              </button>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
-              <div>
-                <label className="block text-xs font-bold text-[#111111] mb-1">Layout Template</label>
-                <select
-                  value={sectionDraft.layout}
-                  onChange={(e) =>
-                    setSectionDraft((prev) => ({
-                      ...prev,
-                      layout: e.target.value as CustomSectionLayout,
-                    }))
-                  }
-                  className="w-full px-3 py-2.5 rounded-xl bg-[#F7F7F8] border border-black/10 text-xs font-semibold"
-                >
-                  <option value="feature-banner">Feature Banner (Split 7/5)</option>
-                  <option value="bento-cards">Bento Cards Grid (1–3 Cols)</option>
-                  <option value="media-spotlight">Media Spotlight (Split 6/6)</option>
-                  <option value="editorial-quote">Editorial Statement / Quote</option>
-                </select>
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+              {/* Active Sections in Order */}
+              <div className="space-y-2.5">
+                <p className="text-xs font-bold text-[#111111]">
+                  Active Sections on Live Site ({activeVisibleSections.length})
+                </p>
+                {activeVisibleSections.map((secId, idx) => {
+                  const meta = CORE_SECTION_META.find((m) => m.id === secId);
+                  if (!meta) return null;
+                  return (
+                    <div
+                      key={secId}
+                      className="rounded-2xl bg-[#F7F7F8] border border-black/[0.08] p-3.5 flex items-center justify-between gap-3"
+                    >
+                      <div className="flex items-center gap-3 min-w-0">
+                        <span className="w-6 h-6 rounded-lg bg-[#111111] text-white font-mono text-[11px] font-bold flex items-center justify-center shrink-0">
+                          0{idx + 1}
+                        </span>
+                        <div className="min-w-0">
+                          <p className="text-xs font-extrabold text-[#111111] truncate">
+                            {meta.label}
+                          </p>
+                          <p className="text-[11px] text-[#66666D] truncate">{meta.description}</p>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        {!meta.locked ? (
+                          <>
+                            <button
+                              type="button"
+                              disabled={saving || idx <= 1}
+                              onClick={() => handleMoveCoreSection(idx, -1)}
+                              title="Move section up"
+                              className="p-1.5 rounded-lg bg-white border border-black/10 hover:bg-[#111111] hover:text-white disabled:opacity-35 cursor-pointer"
+                            >
+                              <ArrowUp className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              disabled={saving || idx === activeVisibleSections.length - 1}
+                              onClick={() => handleMoveCoreSection(idx, 1)}
+                              title="Move section down"
+                              className="p-1.5 rounded-lg bg-white border border-black/10 hover:bg-[#111111] hover:text-white disabled:opacity-35 cursor-pointer"
+                            >
+                              <ArrowDown className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              disabled={saving}
+                              onClick={() => handleToggleCoreSection(secId)}
+                              className="px-2.5 py-1.5 rounded-lg bg-white border border-black/10 text-[11px] font-bold text-[#C52929] hover:bg-[#C52929] hover:text-white cursor-pointer"
+                            >
+                              Remove
+                            </button>
+                          </>
+                        ) : (
+                          <span className="px-2.5 py-1 rounded-lg bg-black/[0.06] text-[10px] font-mono font-bold text-[#55555B]">
+                            Pinned Top
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
               </div>
 
-              <div>
-                <label className="block text-xs font-bold text-[#111111] mb-1">Page Placement</label>
-                <select
-                  value={sectionDraft.placement}
-                  onChange={(e) =>
-                    setSectionDraft((prev) => ({
-                      ...prev,
-                      placement: e.target.value as CustomSectionPlacement,
-                    }))
-                  }
-                  className="w-full px-3 py-2.5 rounded-xl bg-[#F7F7F8] border border-black/10 text-xs font-semibold"
-                >
-                  <option value="after-hero">Right After Hero Bento</option>
-                  <option value="after-ugc">After UGC Reels</option>
-                  <option value="after-design">After Design Work</option>
-                  <option value="after-capabilities">Before Footer</option>
-                </select>
-              </div>
-
-              <div>
-                <label className="block text-xs font-bold text-[#111111] mb-1">Surface Color</label>
-                <select
-                  value={sectionDraft.accentTheme}
-                  onChange={(e) =>
-                    setSectionDraft((prev) => ({
-                      ...prev,
-                      accentTheme: e.target.value as CustomSectionAccent,
-                    }))
-                  }
-                  className="w-full px-3 py-2.5 rounded-xl bg-[#F7F7F8] border border-black/10 text-xs font-semibold"
-                >
-                  <option value="white">Crisp White</option>
-                  <option value="periwinkle">Primary Accent</option>
-                  <option value="mint">Secondary Accent</option>
-                  <option value="apricot">Highlight Accent</option>
-                  <option value="charcoal">Obsidian Dark</option>
-                </select>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div>
-                <label className="block text-xs font-bold text-[#111111] mb-1">Eyebrow Label</label>
-                <input
-                  type="text"
-                  value={sectionDraft.eyebrow}
-                  onChange={(e) => setSectionDraft((prev) => ({ ...prev, eyebrow: e.target.value }))}
-                  placeholder="e.g. Case Study · New Release"
-                  className="w-full px-3.5 py-2.5 rounded-xl bg-[#F7F7F8] border border-black/10 text-xs"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-bold text-[#111111] mb-1">Order Priority</label>
-                <input
-                  type="number"
-                  min={0}
-                  max={1000}
-                  value={sectionDraft.sortOrder}
-                  onChange={(e) =>
-                    setSectionDraft((prev) => ({ ...prev, sortOrder: Number(e.target.value) || 0 }))
-                  }
-                  className="w-full px-3.5 py-2.5 rounded-xl bg-[#F7F7F8] border border-black/10 text-xs"
-                />
-              </div>
-            </div>
-
-            <div>
-              <label className="block text-xs font-bold text-[#111111] mb-1">Main Heading *</label>
-              <input
-                type="text"
-                required
-                value={sectionDraft.heading}
-                onChange={(e) => setSectionDraft((prev) => ({ ...prev, heading: e.target.value }))}
-                placeholder="e.g. Creative Retainer Packages for D2C Brands"
-                className="w-full px-3.5 py-2.5 rounded-xl bg-[#F7F7F8] border border-black/10 text-xs"
-              />
-            </div>
-
-            <div>
-              <label className="block text-xs font-bold text-[#111111] mb-1">Body Copy</label>
-              <textarea
-                rows={3}
-                value={sectionDraft.body}
-                onChange={(e) => setSectionDraft((prev) => ({ ...prev, body: e.target.value }))}
-                placeholder="Add structured copy, details, or story..."
-                className="w-full px-3.5 py-2.5 rounded-xl bg-[#F7F7F8] border border-black/10 text-xs"
-              />
-            </div>
-
-            <ImageField
-              label="Section Hero / Visual Image (Optional)"
-              value={sectionDraft.imageUrl}
-              onChange={(url) => setSectionDraft((prev) => ({ ...prev, imageUrl: url }))}
-              onNotify={notify}
-            />
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div>
-                <label className="block text-xs font-bold text-[#111111] mb-1">
-                  CTA Button Label (Optional)
-                </label>
-                <input
-                  type="text"
-                  value={sectionDraft.ctaLabel}
-                  onChange={(e) => setSectionDraft((prev) => ({ ...prev, ctaLabel: e.target.value }))}
-                  placeholder="e.g. Book This Package"
-                  className="w-full px-3.5 py-2.5 rounded-xl bg-[#F7F7F8] border border-black/10 text-xs"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-bold text-[#111111] mb-1">
-                  CTA Link (Blank opens Inquiry Drawer)
-                </label>
-                <input
-                  type="text"
-                  value={sectionDraft.ctaUrl}
-                  onChange={(e) => setSectionDraft((prev) => ({ ...prev, ctaUrl: e.target.value }))}
-                  placeholder="https://... or leave blank for Project Drawer"
-                  className="w-full px-3.5 py-2.5 rounded-xl bg-[#F7F7F8] border border-black/10 text-xs"
-                />
-              </div>
-            </div>
-
-            {/* Structured Sub-Cards (up to 6) */}
-            <div className="space-y-3 pt-3 border-t border-black/[0.06]">
-              <div className="flex items-center justify-between">
-                <div>
-                  <p className="text-xs font-bold text-[#111111]">
-                    Structured Cards / Highlights ({sectionDraft.items.length}/6)
-                  </p>
-                  <p className="text-[11px] text-[#66666D]">
-                    Ideal for Bento Cards, Pricing Tiers, Process Steps, or Testimonials.
-                  </p>
-                </div>
-                {sectionDraft.items.length < 6 && (
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setSectionDraft((prev) => ({
-                        ...prev,
-                        items: [
-                          ...prev.items,
-                          { title: '', description: '', imageUrl: '', badge: `0${prev.items.length + 1}` },
-                        ],
-                      }))
-                    }
-                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-[#ECECEE] hover:bg-[#111111] hover:text-white text-xs font-bold cursor-pointer"
-                  >
-                    <Plus className="w-3.5 h-3.5" aria-hidden="true" />
-                    <span>Add Card</span>
-                  </button>
+              {/* Removed / Available Core Sections to Re-Add */}
+              <div className="space-y-2.5">
+                <p className="text-xs font-bold text-[#111111]">
+                  Removed Core Sections (Click to Add Back)
+                </p>
+                {CORE_SECTION_META.filter((m) => !activeVisibleSections.includes(m.id)).length ===
+                0 ? (
+                  <div className="rounded-2xl bg-[#F7F7F8] border border-dashed border-black/15 p-5 text-xs text-[#66666D] leading-relaxed">
+                    All 5 core portfolio sections are currently active. You can remove any section
+                    on the left or add custom structured sections below.
+                  </div>
+                ) : (
+                  CORE_SECTION_META.filter((m) => !activeVisibleSections.includes(m.id)).map(
+                    (meta) => (
+                      <div
+                        key={meta.id}
+                        className="rounded-2xl bg-[#F7F7F8] border border-black/[0.08] p-3.5 flex items-center justify-between gap-3"
+                      >
+                        <div className="min-w-0">
+                          <p className="text-xs font-extrabold text-[#111111] truncate">
+                            {meta.label}
+                          </p>
+                          <p className="text-[11px] text-[#66666D] truncate">{meta.description}</p>
+                        </div>
+                        <button
+                          type="button"
+                          disabled={saving}
+                          onClick={() => handleToggleCoreSection(meta.id)}
+                          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-[#111111] text-white text-xs font-bold hover:bg-[#2a2a2f] cursor-pointer shrink-0"
+                        >
+                          <Plus className="w-3.5 h-3.5" />
+                          <span>Add Section</span>
+                        </button>
+                      </div>
+                    ),
+                  )
                 )}
               </div>
+            </div>
+          </div>
 
-              {sectionDraft.items.map((item, idx) => (
-                <div
-                  key={idx}
-                  className="rounded-2xl bg-[#F7F7F8] border border-black/10 p-3.5 space-y-2.5"
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-[11px] font-mono font-bold text-[#55555B]">
-                      Card #{idx + 1}
+          {/* Custom Structured Sections Builder & List */}
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+            {/* Builder Form */}
+            <form
+              onSubmit={handleSaveSection}
+              className="lg:col-span-7 rounded-[26px] bg-white border border-black/[0.06] p-5 sm:p-7 space-y-5"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h2 className="text-lg font-extrabold text-[#111111]">
+                    {editingSectionId ? 'Edit Custom Section' : 'Add New Custom Section'}
+                  </h2>
+                  <p className="text-xs text-[#55555B] mt-0.5">
+                    Create custom banners, bento card grids, media spotlights, or editorial quotes
+                    anywhere on the page.
+                  </p>
+                </div>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={aiLoadingKind === 'section'}
+                    onClick={() => handleAiAutoFill('section')}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#8A85E8] hover:bg-[#7670df] text-white text-xs font-extrabold cursor-pointer shadow-xs disabled:opacity-60"
+                  >
+                    {aiLoadingKind === 'section' ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    ) : (
+                      <Sparkles className="w-3.5 h-3.5" />
+                    )}
+                    <span>
+                      {aiLoadingKind === 'section' ? 'AI Writing...' : 'AI Auto-Fill Section'}
                     </span>
+                  </button>
+                  {editingSectionId && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEditingSectionId(null);
+                        setSectionDraft(EMPTY_CUSTOM_SECTION);
+                      }}
+                      className="px-3 py-2 rounded-xl bg-[#ECECEE] text-xs font-bold cursor-pointer"
+                    >
+                      Cancel Edit
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
+                <div>
+                  <label className="block text-xs font-bold text-[#111111] mb-1">
+                    Layout Template
+                  </label>
+                  <select
+                    value={sectionDraft.layout}
+                    onChange={(e) =>
+                      setSectionDraft((prev) => ({
+                        ...prev,
+                        layout: e.target.value as CustomSectionLayout,
+                      }))
+                    }
+                    className="w-full px-3 py-2.5 rounded-xl bg-[#F7F7F8] border border-black/10 text-xs font-semibold"
+                  >
+                    <option value="feature-banner">Feature Banner (Split 7/5)</option>
+                    <option value="bento-cards">Bento Cards Grid (1–3 Cols)</option>
+                    <option value="media-spotlight">Media Spotlight (Split 6/6)</option>
+                    <option value="editorial-quote">Editorial Statement / Quote</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold text-[#111111] mb-1">
+                    Page Placement
+                  </label>
+                  <select
+                    value={sectionDraft.placement}
+                    onChange={(e) =>
+                      setSectionDraft((prev) => ({
+                        ...prev,
+                        placement: e.target.value as CustomSectionPlacement,
+                      }))
+                    }
+                    className="w-full px-3 py-2.5 rounded-xl bg-[#F7F7F8] border border-black/10 text-xs font-semibold"
+                  >
+                    <option value="after-hero">Right After Hero Bento</option>
+                    <option value="after-ugc">After UGC Reels</option>
+                    <option value="after-design">After Design Work</option>
+                    <option value="after-capabilities">Before Footer</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold text-[#111111] mb-1">
+                    Surface Color
+                  </label>
+                  <select
+                    value={sectionDraft.accentTheme}
+                    onChange={(e) =>
+                      setSectionDraft((prev) => ({
+                        ...prev,
+                        accentTheme: e.target.value as CustomSectionAccent,
+                      }))
+                    }
+                    className="w-full px-3 py-2.5 rounded-xl bg-[#F7F7F8] border border-black/10 text-xs font-semibold"
+                  >
+                    <option value="white">Crisp White</option>
+                    <option value="periwinkle">Primary Accent</option>
+                    <option value="mint">Secondary Accent</option>
+                    <option value="apricot">Highlight Accent</option>
+                    <option value="charcoal">Obsidian Dark</option>
+                  </select>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-xs font-bold text-[#111111] mb-1">
+                    Eyebrow Label
+                  </label>
+                  <input
+                    type="text"
+                    value={sectionDraft.eyebrow}
+                    onChange={(e) =>
+                      setSectionDraft((prev) => ({ ...prev, eyebrow: e.target.value }))
+                    }
+                    placeholder="e.g. Case Study · New Release"
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-[#F7F7F8] border border-black/10 text-xs"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-[#111111] mb-1">
+                    Order Priority
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    max={1000}
+                    value={sectionDraft.sortOrder}
+                    onChange={(e) =>
+                      setSectionDraft((prev) => ({
+                        ...prev,
+                        sortOrder: Number(e.target.value) || 0,
+                      }))
+                    }
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-[#F7F7F8] border border-black/10 text-xs"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-[#111111] mb-1">
+                  Main Heading *
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={sectionDraft.heading}
+                  onChange={(e) =>
+                    setSectionDraft((prev) => ({ ...prev, heading: e.target.value }))
+                  }
+                  placeholder="e.g. Creative Retainer Packages for D2C Brands"
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-[#F7F7F8] border border-black/10 text-xs"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-[#111111] mb-1">Body Copy</label>
+                <textarea
+                  rows={3}
+                  value={sectionDraft.body}
+                  onChange={(e) => setSectionDraft((prev) => ({ ...prev, body: e.target.value }))}
+                  placeholder="Add structured copy, details, or story..."
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-[#F7F7F8] border border-black/10 text-xs"
+                />
+              </div>
+
+              <ImageField
+                label="Section Hero / Visual Image (Optional — AI analyzes on upload)"
+                value={sectionDraft.imageUrl}
+                onChange={(url) => setSectionDraft((prev) => ({ ...prev, imageUrl: url }))}
+                onImageUploaded={(dataUrl) => {
+                  if (autoFillOnUpload) {
+                    void handleAiAutoFill('section', dataUrl);
+                  }
+                }}
+                onNotify={notify}
+              />
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-xs font-bold text-[#111111] mb-1">
+                    CTA Button Label (Optional)
+                  </label>
+                  <input
+                    type="text"
+                    value={sectionDraft.ctaLabel}
+                    onChange={(e) =>
+                      setSectionDraft((prev) => ({ ...prev, ctaLabel: e.target.value }))
+                    }
+                    placeholder="e.g. Book This Package"
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-[#F7F7F8] border border-black/10 text-xs"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-[#111111] mb-1">
+                    CTA Link (Blank opens Inquiry Drawer)
+                  </label>
+                  <input
+                    type="text"
+                    value={sectionDraft.ctaUrl}
+                    onChange={(e) =>
+                      setSectionDraft((prev) => ({ ...prev, ctaUrl: e.target.value }))
+                    }
+                    placeholder="https://... or leave blank for Project Drawer"
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-[#F7F7F8] border border-black/10 text-xs"
+                  />
+                </div>
+              </div>
+
+              {/* Structured Sub-Cards (up to 6) */}
+              <div className="space-y-3 pt-3 border-t border-black/[0.06]">
+                <div className="flex items-center justify-between">
+                  <div>
+                    <p className="text-xs font-bold text-[#111111]">
+                      Structured Cards / Highlights ({sectionDraft.items.length}/6)
+                    </p>
+                    <p className="text-[11px] text-[#66666D]">
+                      Ideal for Bento Cards, Pricing Tiers, Process Steps, or Testimonials.
+                    </p>
+                  </div>
+                  {sectionDraft.items.length < 6 && (
                     <button
                       type="button"
                       onClick={() =>
                         setSectionDraft((prev) => ({
                           ...prev,
-                          items: prev.items.filter((_, i) => i !== idx),
+                          items: [
+                            ...prev.items,
+                            {
+                              title: '',
+                              description: '',
+                              imageUrl: '',
+                              badge: `0${prev.items.length + 1}`,
+                            },
+                          ],
                         }))
                       }
-                      className="text-xs text-[#C52929] font-semibold cursor-pointer"
+                      className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-[#ECECEE] hover:bg-[#111111] hover:text-white text-xs font-bold cursor-pointer"
                     >
-                      Remove
+                      <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span>Add Card</span>
                     </button>
-                  </div>
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                    <input
-                      type="text"
-                      value={item.badge}
-                      onChange={(e) => updateSectionItem(idx, { badge: e.target.value })}
-                      placeholder="Label (e.g. 01)"
-                      className="px-3 py-2 rounded-xl bg-white border border-black/10 text-xs"
-                    />
-                    <input
-                      type="text"
-                      value={item.title}
-                      onChange={(e) => updateSectionItem(idx, { title: e.target.value })}
-                      placeholder="Card Title"
-                      className="sm:col-span-2 px-3 py-2 rounded-xl bg-white border border-black/10 text-xs"
-                    />
-                  </div>
-                  <textarea
-                    rows={2}
-                    value={item.description}
-                    onChange={(e) => updateSectionItem(idx, { description: e.target.value })}
-                    placeholder="Card description..."
-                    className="w-full px-3 py-2 rounded-xl bg-white border border-black/10 text-xs"
-                  />
-                  <input
-                    type="text"
-                    value={item.imageUrl}
-                    onChange={(e) => updateSectionItem(idx, { imageUrl: e.target.value })}
-                    placeholder="Optional card image URL"
-                    className="w-full px-3 py-2 rounded-xl bg-white border border-black/10 text-xs"
-                  />
+                  )}
                 </div>
-              ))}
-            </div>
 
-            <div className="flex items-center justify-between pt-2">
-              <label className="inline-flex items-center gap-2 text-xs font-bold text-[#111111] cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={sectionDraft.isVisible}
-                  onChange={(e) =>
-                    setSectionDraft((prev) => ({ ...prev, isVisible: e.target.checked }))
-                  }
-                  className="w-4 h-4 rounded accent-[#8A85E8]"
-                />
-                <span>Visible to Public Visitors</span>
-              </label>
-
-              <button
-                type="submit"
-                disabled={saving}
-                className="inline-flex items-center gap-2 px-5 py-3 rounded-xl bg-[#111111] hover:bg-[#2a2a2f] text-white text-xs font-bold cursor-pointer"
-              >
-                <Save className="w-3.5 h-3.5" aria-hidden="true" />
-                <span>{editingSectionId ? 'Update Section' : 'Publish New Section'}</span>
-              </button>
-            </div>
-          </form>
-
-          {/* Existing Custom Sections List */}
-          <div className="lg:col-span-5 rounded-[26px] bg-white border border-black/[0.06] p-5 sm:p-7 space-y-4">
-            <h3 className="text-base font-extrabold text-[#111111]">
-              Published &amp; Draft Sections ({customSections.length})
-            </h3>
-            {customSections.length === 0 ? (
-              <p className="text-xs text-[#66666D] leading-relaxed">
-                No custom sections added yet. Create a Feature Banner, Bento Cards Grid, Media
-                Spotlight, or Editorial Quote on the left and it will render cleanly on both mobile
-                and desktop.
-              </p>
-            ) : (
-              <div className="space-y-3">
-                {customSections.map((sec) => (
+                {sectionDraft.items.map((item, idx) => (
                   <div
-                    key={sec.id}
-                    className="rounded-2xl bg-[#F7F7F8] border border-black/[0.07] p-4 space-y-2.5"
+                    key={idx}
+                    className="rounded-2xl bg-[#F7F7F8] border border-black/10 p-3.5 space-y-2.5"
                   >
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="min-w-0">
-                        <p className="text-[11px] font-mono text-[#5E58CE]">
-                          {sec.layout} · {sec.placement} · {sec.isVisible ? 'Live' : 'Hidden'}
-                        </p>
-                        <h4 className="text-sm font-bold text-[#111111] truncate">{sec.heading}</h4>
-                      </div>
-                      <div className="flex items-center gap-1 shrink-0">
-                        <button
-                          type="button"
-                          onClick={() => handleToggleSectionVisibility(sec)}
-                          title={sec.isVisible ? 'Hide section' : 'Show section'}
-                          className="p-2 rounded-lg bg-white border border-black/10 hover:bg-[#111111] hover:text-white cursor-pointer"
-                        >
-                          {sec.isVisible ? (
-                            <Eye className="w-3.5 h-3.5" />
-                          ) : (
-                            <EyeOff className="w-3.5 h-3.5" />
-                          )}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleDeleteSection(sec.id)}
-                          title="Delete section"
-                          className="p-2 rounded-lg bg-white border border-black/10 text-[#C52929] hover:bg-[#C52929] hover:text-white cursor-pointer"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
-                      </div>
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[11px] font-mono font-bold text-[#55555B]">
+                        Card #{idx + 1}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setSectionDraft((prev) => ({
+                            ...prev,
+                            items: prev.items.filter((_, i) => i !== idx),
+                          }))
+                        }
+                        className="text-xs text-[#C52929] font-semibold cursor-pointer"
+                      >
+                        Remove
+                      </button>
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => handleEditSection(sec)}
-                      className="text-xs font-bold text-[#5E58CE] hover:underline cursor-pointer"
-                    >
-                      Edit Section
-                    </button>
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                      <input
+                        type="text"
+                        value={item.badge}
+                        onChange={(e) => updateSectionItem(idx, { badge: e.target.value })}
+                        placeholder="Label (e.g. 01)"
+                        className="px-3 py-2 rounded-xl bg-white border border-black/10 text-xs"
+                      />
+                      <input
+                        type="text"
+                        value={item.title}
+                        onChange={(e) => updateSectionItem(idx, { title: e.target.value })}
+                        placeholder="Card Title"
+                        className="sm:col-span-2 px-3 py-2 rounded-xl bg-white border border-black/10 text-xs"
+                      />
+                    </div>
+                    <textarea
+                      rows={2}
+                      value={item.description}
+                      onChange={(e) => updateSectionItem(idx, { description: e.target.value })}
+                      placeholder="Card description..."
+                      className="w-full px-3 py-2 rounded-xl bg-white border border-black/10 text-xs"
+                    />
+                    <input
+                      type="text"
+                      value={item.imageUrl}
+                      onChange={(e) => updateSectionItem(idx, { imageUrl: e.target.value })}
+                      placeholder="Optional card image URL"
+                      className="w-full px-3 py-2 rounded-xl bg-white border border-black/10 text-xs"
+                    />
                   </div>
                 ))}
               </div>
-            )}
+
+              <div className="flex items-center justify-between pt-2">
+                <label className="inline-flex items-center gap-2 text-xs font-bold text-[#111111] cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={sectionDraft.isVisible}
+                    onChange={(e) =>
+                      setSectionDraft((prev) => ({ ...prev, isVisible: e.target.checked }))
+                    }
+                    className="w-4 h-4 rounded accent-[#8A85E8]"
+                  />
+                  <span>Visible to Public Visitors</span>
+                </label>
+
+                <button
+                  type="submit"
+                  disabled={saving}
+                  className="inline-flex items-center gap-2 px-5 py-3 rounded-xl bg-[#111111] hover:bg-[#2a2a2f] text-white text-xs font-bold cursor-pointer"
+                >
+                  <Save className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>{editingSectionId ? 'Update Section' : 'Publish New Section'}</span>
+                </button>
+              </div>
+            </form>
+
+            {/* Existing Custom Sections List */}
+            <div className="lg:col-span-5 rounded-[26px] bg-white border border-black/[0.06] p-5 sm:p-7 space-y-4">
+              <h3 className="text-base font-extrabold text-[#111111]">
+                Custom Sections ({customSections.length})
+              </h3>
+              {customSections.length === 0 ? (
+                <p className="text-xs text-[#66666D] leading-relaxed">
+                  No custom sections added yet. Create a Feature Banner, Bento Cards Grid, Media
+                  Spotlight, or Editorial Quote on the left and it will render cleanly on both
+                  mobile and desktop.
+                </p>
+              ) : (
+                <div className="space-y-3">
+                  {customSections.map((sec, idx) => (
+                    <div
+                      key={sec.id}
+                      className="rounded-2xl bg-[#F7F7F8] border border-black/[0.07] p-4 space-y-2.5"
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <p className="text-[11px] font-mono text-[#5E58CE]">
+                            {sec.layout} · {sec.placement} · {sec.isVisible ? 'Live' : 'Hidden'}
+                          </p>
+                          <h4 className="text-sm font-bold text-[#111111] truncate">
+                            {sec.heading}
+                          </h4>
+                        </div>
+                        <div className="flex items-center gap-1 shrink-0">
+                          <button
+                            type="button"
+                            disabled={saving || idx === 0}
+                            onClick={() => handleMoveCustomSection(idx, -1)}
+                            title="Move up"
+                            className="p-1.5 rounded-lg bg-white border border-black/10 hover:bg-[#111111] hover:text-white disabled:opacity-35 cursor-pointer"
+                          >
+                            <ArrowUp className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            disabled={saving || idx === customSections.length - 1}
+                            onClick={() => handleMoveCustomSection(idx, 1)}
+                            title="Move down"
+                            className="p-1.5 rounded-lg bg-white border border-black/10 hover:bg-[#111111] hover:text-white disabled:opacity-35 cursor-pointer"
+                          >
+                            <ArrowDown className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleToggleSectionVisibility(sec)}
+                            title={sec.isVisible ? 'Hide section' : 'Show section'}
+                            className="p-1.5 rounded-lg bg-white border border-black/10 hover:bg-[#111111] hover:text-white cursor-pointer"
+                          >
+                            {sec.isVisible ? (
+                              <Eye className="w-3.5 h-3.5" />
+                            ) : (
+                              <EyeOff className="w-3.5 h-3.5" />
+                            )}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteSection(sec.id)}
+                            title="Delete section"
+                            className="p-1.5 rounded-lg bg-white border border-black/10 text-[#C52929] hover:bg-[#C52929] hover:text-white cursor-pointer"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => handleEditSection(sec)}
+                        className="text-xs font-bold text-[#5E58CE] hover:underline cursor-pointer"
+                      >
+                        Edit Section
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
           </div>
         </div>
       )}
@@ -1490,22 +2191,56 @@ export function AdminDashboard({
             onSubmit={handleSaveReel}
             className="lg:col-span-7 rounded-[26px] bg-white border border-black/[0.06] p-5 sm:p-7 space-y-4"
           >
-            <div className="flex items-center justify-between">
-              <h2 className="text-lg font-extrabold text-[#111111]">
-                {editingReelId ? 'Edit UGC Reel' : 'Add New UGC Reel'}
-              </h2>
-              {editingReelId && (
+            <div className="flex flex-wrap items-center justify-between gap-2.5">
+              <div>
+                <h2 className="text-lg font-extrabold text-[#111111]">
+                  {editingReelId ? 'Edit UGC Reel' : 'Add New UGC Reel'}
+                </h2>
+                <p className="text-[11px] text-[#55555B]">
+                  Upload a thumbnail or enter a title and let AI generate editable campaign details.
+                </p>
+              </div>
+              <div className="flex items-center gap-2">
                 <button
                   type="button"
-                  onClick={() => {
-                    setEditingReelId(null);
-                    setReelDraft(EMPTY_UGC_REEL);
-                  }}
-                  className="px-3 py-1.5 rounded-lg bg-[#ECECEE] text-xs font-bold cursor-pointer"
+                  disabled={aiLoadingKind === 'ugc'}
+                  onClick={() => handleAiAutoFill('ugc')}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#8A85E8] hover:bg-[#7670df] text-white text-xs font-extrabold cursor-pointer shadow-xs disabled:opacity-60"
                 >
-                  Cancel Edit
+                  {aiLoadingKind === 'ugc' ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <Sparkles className="w-3.5 h-3.5" />
+                  )}
+                  <span>
+                    {aiLoadingKind === 'ugc' ? 'AI Generating...' : 'AI Auto-Fill Details'}
+                  </span>
                 </button>
-              )}
+                {editingReelId && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEditingReelId(null);
+                      setReelDraft(EMPTY_UGC_REEL);
+                    }}
+                    className="px-3 py-2 rounded-xl bg-[#ECECEE] text-xs font-bold cursor-pointer"
+                  >
+                    Cancel Edit
+                  </button>
+                )}
+              </div>
+            </div>
+
+            <div className="rounded-xl bg-[#F7F7F8] border border-black/[0.07] px-3.5 py-2.5 flex items-center justify-between gap-3">
+              <label className="inline-flex items-center gap-2 text-xs font-semibold text-[#111111] cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={autoFillOnUpload}
+                  onChange={(e) => setAutoFillOnUpload(e.target.checked)}
+                  className="w-3.5 h-3.5 rounded accent-[#8A85E8]"
+                />
+                <span>Automatically fill editable project details with AI when I upload a photo</span>
+              </label>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
@@ -1573,6 +2308,11 @@ export function AdminDashboard({
               label="Vertical Cover Thumbnail (9:16)"
               value={reelDraft.thumbnailUrl}
               onChange={(url) => setReelDraft((p) => ({ ...p, thumbnailUrl: url }))}
+              onImageUploaded={(dataUrl) => {
+                if (autoFillOnUpload) {
+                  void handleAiAutoFill('ugc', dataUrl);
+                }
+              }}
               onNotify={notify}
             />
 
@@ -1634,6 +2374,16 @@ export function AdminDashboard({
               />
             </div>
 
+            <div>
+              <label className="block text-xs font-bold mb-1">Deliverables</label>
+              <input
+                type="text"
+                value={reelDraft.deliverables}
+                onChange={(e) => setReelDraft((p) => ({ ...p, deliverables: e.target.value }))}
+                className="w-full px-3.5 py-2.5 rounded-xl bg-[#F7F7F8] border border-black/10 text-xs"
+              />
+            </div>
+
             <button
               type="submit"
               disabled={saving}
@@ -1691,210 +2441,470 @@ export function AdminDashboard({
       )}
 
       {/* ====================================================================
-          TAB 5: DESIGN WORK MANAGER
+          TAB 5: DESIGN WORK & GALLERY CATEGORIES MANAGER
           ==================================================================== */}
       {activeTab === 'design' && (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-          <form
-            onSubmit={handleSaveDesign}
-            className="lg:col-span-7 rounded-[26px] bg-white border border-black/[0.06] p-5 sm:p-7 space-y-4"
-          >
-            <div className="flex items-center justify-between">
-              <h2 className="text-lg font-extrabold text-[#111111]">
-                {editingDesignId ? 'Edit Design Project' : 'Add New Design Project'}
-              </h2>
-              {editingDesignId && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setEditingDesignId(null);
-                    setDesignDraft(EMPTY_DESIGN_PROJECT);
-                  }}
-                  className="px-3 py-1.5 rounded-lg bg-[#ECECEE] text-xs font-bold cursor-pointer"
-                >
-                  Cancel Edit
-                </button>
-              )}
+        <div className="space-y-6">
+          {/* Design Gallery Categories Manager (Add, Remove & Reorder Categories) */}
+          <div className="rounded-[26px] bg-white border border-black/[0.06] p-5 sm:p-7 space-y-5">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <h2 className="text-lg font-extrabold text-[#111111]">
+                  Design Gallery Categories (Add, Remove &amp; Reorder)
+                </h2>
+                <p className="text-xs text-[#55555B] mt-0.5">
+                  Manage filter tabs in the Design Work gallery. “All Projects” always appears
+                  first, followed by your categories in the exact order below.
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={saving}
+                onClick={() =>
+                  persistDesignCategories(
+                    DEFAULT_DESIGN_CATEGORIES,
+                    'Default design categories restored.',
+                  )
+                }
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#ECECEE] hover:bg-[#111111] hover:text-white text-xs font-bold text-[#111111] cursor-pointer self-start sm:self-auto"
+              >
+                <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Restore Default Categories</span>
+              </button>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-              <div>
-                <label className="block text-xs font-bold mb-1">Project Title *</label>
-                <input
-                  type="text"
-                  required
-                  value={designDraft.title}
-                  onChange={(e) => setDesignDraft((p) => ({ ...p, title: e.target.value }))}
-                  className="w-full px-3.5 py-2.5 rounded-xl bg-[#F7F7F8] border border-black/10 text-xs"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-bold mb-1">Client</label>
-                <input
-                  type="text"
-                  value={designDraft.client}
-                  onChange={(e) => setDesignDraft((p) => ({ ...p, client: e.target.value }))}
-                  className="w-full px-3.5 py-2.5 rounded-xl bg-[#F7F7F8] border border-black/10 text-xs"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-bold mb-1">Category</label>
-                <select
-                  value={designDraft.category}
-                  onChange={(e) =>
-                    setDesignDraft((p) => ({
-                      ...p,
-                      category: e.target.value as DesignProject['category'],
-                    }))
-                  }
-                  className="w-full px-3.5 py-2.5 rounded-xl bg-[#F7F7F8] border border-black/10 text-xs"
-                >
-                  {DESIGN_CATEGORIES.filter((c) => c !== 'All Projects').map((cat) => (
-                    <option key={cat} value={cat}>
-                      {cat}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div className="grid grid-cols-2 gap-2">
-                <div>
-                  <label className="block text-xs font-bold mb-1">Year</label>
-                  <input
-                    type="text"
-                    value={designDraft.year}
-                    onChange={(e) => setDesignDraft((p) => ({ ...p, year: e.target.value }))}
-                    className="w-full px-3 py-2.5 rounded-xl bg-[#F7F7F8] border border-black/10 text-xs"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-bold mb-1">Frame Ratio</label>
-                  <select
-                    value={designDraft.aspectClass}
-                    onChange={(e) =>
-                      setDesignDraft((p) => ({
-                        ...p,
-                        aspectClass: e.target.value as DesignAspectClass,
-                      }))
-                    }
-                    className="w-full px-2.5 py-2.5 rounded-xl bg-[#F7F7F8] border border-black/10 text-xs"
-                  >
-                    <option value="aspect-[4/3]">4:3 Landscape</option>
-                    <option value="aspect-[3/4]">3:4 Poster</option>
-                    <option value="aspect-[16/10]">16:10 Wide</option>
-                    <option value="aspect-square">1:1 Square</option>
-                  </select>
-                </div>
-              </div>
-            </div>
-
-            <div>
-              <label className="block text-xs font-bold mb-1">Subtitle</label>
+            {/* Add New Category Input Row */}
+            <div className="flex flex-col sm:flex-row gap-2.5">
               <input
                 type="text"
-                value={designDraft.subtitle}
-                onChange={(e) => setDesignDraft((p) => ({ ...p, subtitle: e.target.value }))}
-                className="w-full px-3.5 py-2.5 rounded-xl bg-[#F7F7F8] border border-black/10 text-xs"
-              />
-            </div>
-
-            <ImageField
-              label="Artwork Image"
-              value={designDraft.imageUrl}
-              onChange={(url) => setDesignDraft((p) => ({ ...p, imageUrl: url }))}
-              onNotify={notify}
-            />
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-              <div>
-                <label className="block text-xs font-bold mb-1">Tools (comma-separated)</label>
-                <input
-                  type="text"
-                  value={designDraft.tools.join(', ')}
-                  onChange={(e) =>
-                    setDesignDraft((p) => ({
-                      ...p,
-                      tools: e.target.value
-                        .split(',')
-                        .map((t) => t.trim())
-                        .filter(Boolean),
-                    }))
+                value={newCategoryInput}
+                onChange={(e) => setNewCategoryInput(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    void handleAddDesignCategory();
                   }
-                  className="w-full px-3.5 py-2.5 rounded-xl bg-[#F7F7F8] border border-black/10 text-xs"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-bold mb-1">Deliverables</label>
-                <input
-                  type="text"
-                  value={designDraft.deliverables}
-                  onChange={(e) => setDesignDraft((p) => ({ ...p, deliverables: e.target.value }))}
-                  className="w-full px-3.5 py-2.5 rounded-xl bg-[#F7F7F8] border border-black/10 text-xs"
-                />
-              </div>
-            </div>
-
-            <div>
-              <label className="block text-xs font-bold mb-1">Design Rationale</label>
-              <textarea
-                rows={3}
-                value={designDraft.rationale}
-                onChange={(e) => setDesignDraft((p) => ({ ...p, rationale: e.target.value }))}
-                className="w-full px-3.5 py-2.5 rounded-xl bg-[#F7F7F8] border border-black/10 text-xs"
+                }}
+                placeholder="Enter new category name (e.g. Packaging & 3D Mockups, Social Carousels)"
+                className="flex-1 px-3.5 py-2.5 rounded-xl bg-[#F7F7F8] border border-black/10 text-xs text-[#111111]"
               />
+              <button
+                type="button"
+                disabled={saving}
+                onClick={handleAddDesignCategory}
+                className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-[#111111] hover:bg-[#2a2a2f] text-white text-xs font-bold cursor-pointer shrink-0"
+              >
+                <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Add Category</span>
+              </button>
             </div>
 
-            <button
-              type="submit"
-              disabled={saving}
-              className="inline-flex items-center gap-2 px-5 py-3 rounded-xl bg-[#111111] hover:bg-[#2a2a2f] text-white text-xs font-bold cursor-pointer"
-            >
-              <Save className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>{editingDesignId ? 'Update Design Project' : 'Add Design Project'}</span>
-            </button>
-          </form>
+            {/* Ordered Category Pills / Cards */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+              {activeCategories.map((cat, idx) => {
+                const count = designProjects.filter((p) => p.category === cat).length;
+                return (
+                  <div
+                    key={cat}
+                    className="rounded-2xl bg-[#F7F7F8] border border-black/[0.08] p-3 flex items-center justify-between gap-2"
+                  >
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <span className="w-6 h-6 rounded-lg bg-[#111111] text-white font-mono text-[10px] font-bold flex items-center justify-center shrink-0">
+                        0{idx + 1}
+                      </span>
+                      <div className="min-w-0">
+                        <p className="text-xs font-extrabold text-[#111111] truncate">{cat}</p>
+                        <p className="text-[10px] font-mono text-[#66666D]">
+                          {count} {count === 1 ? 'project' : 'projects'}
+                        </p>
+                      </div>
+                    </div>
 
-          <div className="lg:col-span-5 rounded-[26px] bg-white border border-black/[0.06] p-5 sm:p-7 space-y-3">
-            <h3 className="text-base font-extrabold text-[#111111]">
-              Current Design Projects ({designProjects.length})
-            </h3>
-            {designProjects.map((project) => (
-              <div
-                key={project.id}
-                className="rounded-2xl bg-[#F7F7F8] border border-black/[0.07] p-3.5 flex items-center justify-between gap-3"
-              >
-                <div className="flex items-center gap-3 min-w-0">
-                  <img
-                    src={project.imageUrl}
-                    alt={project.title}
-                    className="w-14 h-12 rounded-lg object-cover shrink-0 bg-black/10"
-                  />
-                  <div className="min-w-0">
-                    <p className="text-xs font-bold text-[#111111] truncate">{project.title}</p>
-                    <p className="text-[11px] text-[#66666D] truncate">
-                      {project.category} · {project.year}
-                    </p>
+                    <div className="flex items-center gap-1 shrink-0">
+                      <button
+                        type="button"
+                        disabled={saving || idx === 0}
+                        onClick={() => handleMoveDesignCategory(idx, -1)}
+                        title="Move category earlier"
+                        className="p-1.5 rounded-lg bg-white border border-black/10 hover:bg-[#111111] hover:text-white disabled:opacity-35 cursor-pointer"
+                      >
+                        <ArrowUp className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        disabled={saving || idx === activeCategories.length - 1}
+                        onClick={() => handleMoveDesignCategory(idx, 1)}
+                        title="Move category later"
+                        className="p-1.5 rounded-lg bg-white border border-black/10 hover:bg-[#111111] hover:text-white disabled:opacity-35 cursor-pointer"
+                      >
+                        <ArrowDown className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        disabled={saving || activeCategories.length <= 1}
+                        onClick={() => handleRemoveDesignCategory(cat)}
+                        title={`Remove ${cat}`}
+                        className="p-1.5 rounded-lg bg-white border border-black/10 text-[#C52929] hover:bg-[#C52929] hover:text-white disabled:opacity-35 cursor-pointer"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Design Project Editor & List */}
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+            <form
+              onSubmit={handleSaveDesign}
+              className="lg:col-span-7 rounded-[26px] bg-white border border-black/[0.06] p-5 sm:p-7 space-y-4"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2.5">
+                <div>
+                  <h2 className="text-lg font-extrabold text-[#111111]">
+                    {editingDesignId ? 'Edit Design Project' : 'Add New Design Project'}
+                  </h2>
+                  <p className="text-[11px] text-[#55555B]">
+                    Upload artwork or click AI Auto-Fill to automatically generate editable project
+                    details &amp; color swatches.
+                  </p>
+                </div>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={aiLoadingKind === 'design'}
+                    onClick={() => handleAiAutoFill('design')}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#8A85E8] hover:bg-[#7670df] text-white text-xs font-extrabold cursor-pointer shadow-xs disabled:opacity-60"
+                  >
+                    {aiLoadingKind === 'design' ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    ) : (
+                      <Sparkles className="w-3.5 h-3.5" />
+                    )}
+                    <span>
+                      {aiLoadingKind === 'design' ? 'AI Analyzing...' : 'AI Auto-Fill Details'}
+                    </span>
+                  </button>
+                  {editingDesignId && (
                     <button
                       type="button"
                       onClick={() => {
-                        setEditingDesignId(project.id);
-                        setDesignDraft({ ...project });
+                        setEditingDesignId(null);
+                        setDesignDraft({
+                          ...EMPTY_DESIGN_PROJECT,
+                          category: activeCategories[0] || 'Brand Identity',
+                        });
                       }}
-                      className="text-[11px] font-bold text-[#5E58CE] hover:underline mt-0.5 cursor-pointer"
+                      className="px-3 py-2 rounded-xl bg-[#ECECEE] text-xs font-bold cursor-pointer"
                     >
-                      Edit
+                      Cancel Edit
                     </button>
+                  )}
+                </div>
+              </div>
+
+              <div className="rounded-xl bg-[#F7F7F8] border border-black/[0.07] px-3.5 py-2.5 flex items-center justify-between gap-3">
+                <label className="inline-flex items-center gap-2 text-xs font-semibold text-[#111111] cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={autoFillOnUpload}
+                    onChange={(e) => setAutoFillOnUpload(e.target.checked)}
+                    className="w-3.5 h-3.5 rounded accent-[#8A85E8]"
+                  />
+                  <span>
+                    Automatically fill editable project details with AI when I upload artwork
+                  </span>
+                </label>
+              </div>
+
+              <div className="rounded-2xl bg-[#F7F7F8] border border-black/10 p-4 space-y-4">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <ImageField
+                    label="After / Final Artwork Image (Original Resolution — triggers AI Auto-Fill)"
+                    value={designDraft.imageUrl}
+                    onChange={(url) => setDesignDraft((p) => ({ ...p, imageUrl: url }))}
+                    onImageUploaded={(dataUrl) => {
+                      if (autoFillOnUpload) {
+                        void handleAiAutoFill('design', dataUrl);
+                      }
+                    }}
+                    onNotify={notify}
+                  />
+                  <ImageField
+                    label="Before Image (Optional — enables Before & After Comparison Slider)"
+                    value={designDraft.beforeImageUrl || ''}
+                    onChange={(url) => setDesignDraft((p) => ({ ...p, beforeImageUrl: url }))}
+                    onNotify={notify}
+                    allowClear
+                  />
+                </div>
+                {designDraft.beforeImageUrl && (
+                  <AdminBeforeAfterPreview
+                    afterSrc={designDraft.imageUrl}
+                    beforeSrc={designDraft.beforeImageUrl}
+                    title={designDraft.title || 'Project Preview'}
+                  />
+                )}
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                <div>
+                  <label className="block text-xs font-bold mb-1">Project Title *</label>
+                  <input
+                    type="text"
+                    required
+                    value={designDraft.title}
+                    onChange={(e) => setDesignDraft((p) => ({ ...p, title: e.target.value }))}
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-[#F7F7F8] border border-black/10 text-xs"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold mb-1">Client</label>
+                  <input
+                    type="text"
+                    value={designDraft.client}
+                    onChange={(e) => setDesignDraft((p) => ({ ...p, client: e.target.value }))}
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-[#F7F7F8] border border-black/10 text-xs"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold mb-1">Category</label>
+                  <select
+                    value={designDraft.category}
+                    onChange={(e) =>
+                      setDesignDraft((p) => ({
+                        ...p,
+                        category: e.target.value,
+                      }))
+                    }
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-[#F7F7F8] border border-black/10 text-xs"
+                  >
+                    {categorySelectOptions.map((cat) => (
+                      <option key={cat} value={cat}>
+                        {cat}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <div>
+                    <label className="block text-xs font-bold mb-1">Year</label>
+                    <input
+                      type="text"
+                      value={designDraft.year}
+                      onChange={(e) => setDesignDraft((p) => ({ ...p, year: e.target.value }))}
+                      className="w-full px-3 py-2.5 rounded-xl bg-[#F7F7F8] border border-black/10 text-xs"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold mb-1">Frame Ratio</label>
+                    <select
+                      value={designDraft.aspectClass}
+                      onChange={(e) =>
+                        setDesignDraft((p) => ({
+                          ...p,
+                          aspectClass: e.target.value as DesignAspectClass,
+                        }))
+                      }
+                      className="w-full px-2.5 py-2.5 rounded-xl bg-[#F7F7F8] border border-black/10 text-xs"
+                    >
+                      <option value="aspect-[4/3]">4:3 Landscape</option>
+                      <option value="aspect-[3/4]">3:4 Poster</option>
+                      <option value="aspect-[16/10]">16:10 Wide</option>
+                      <option value="aspect-square">1:1 Square</option>
+                    </select>
                   </div>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => handleDeleteDesign(project.id)}
-                  aria-label={`Delete ${project.title}`}
-                  className="p-2 rounded-lg bg-white border border-black/10 text-[#C52929] hover:bg-[#C52929] hover:text-white cursor-pointer shrink-0"
-                >
-                  <Trash2 className="w-3.5 h-3.5" />
-                </button>
               </div>
-            ))}
+
+              <div>
+                <label className="block text-xs font-bold mb-1">Subtitle</label>
+                <input
+                  type="text"
+                  value={designDraft.subtitle}
+                  onChange={(e) => setDesignDraft((p) => ({ ...p, subtitle: e.target.value }))}
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-[#F7F7F8] border border-black/10 text-xs"
+                />
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                <div>
+                  <label className="block text-xs font-bold mb-1">Tools (comma-separated)</label>
+                  <input
+                    type="text"
+                    value={designDraft.tools.join(', ')}
+                    onChange={(e) =>
+                      setDesignDraft((p) => ({
+                        ...p,
+                        tools: e.target.value
+                          .split(',')
+                          .map((t) => t.trim())
+                          .filter(Boolean),
+                      }))
+                    }
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-[#F7F7F8] border border-black/10 text-xs"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold mb-1">Deliverables</label>
+                  <input
+                    type="text"
+                    value={designDraft.deliverables}
+                    onChange={(e) =>
+                      setDesignDraft((p) => ({ ...p, deliverables: e.target.value }))
+                    }
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-[#F7F7F8] border border-black/10 text-xs"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold mb-1">Design Rationale</label>
+                <textarea
+                  rows={3}
+                  value={designDraft.rationale}
+                  onChange={(e) => setDesignDraft((p) => ({ ...p, rationale: e.target.value }))}
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-[#F7F7F8] border border-black/10 text-xs"
+                />
+              </div>
+
+              {/* Editable Color Swatches (Auto-extracted by AI or customized manually) */}
+              <div className="space-y-2 pt-2 border-t border-black/[0.06]">
+                <div className="flex items-center justify-between">
+                  <label className="block text-xs font-bold text-[#111111]">
+                    Project Color Swatches ({designDraft.palette.length}/5)
+                  </label>
+                  {designDraft.palette.length < 5 && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setDesignDraft((p) => ({
+                          ...p,
+                          palette: [...p.palette, { name: 'Accent', hex: '#8A85E8' }],
+                        }))
+                      }
+                      className="text-[11px] font-bold text-[#5E58CE] hover:underline cursor-pointer"
+                    >
+                      + Add Swatch
+                    </button>
+                  )}
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                  {designDraft.palette.map((sw, idx) => (
+                    <div
+                      key={idx}
+                      className="flex items-center gap-1.5 rounded-xl bg-[#F7F7F8] border border-black/10 p-2"
+                    >
+                      <input
+                        type="color"
+                        value={/^#[0-9A-Fa-f]{6}$/.test(sw.hex) ? sw.hex : '#8A85E8'}
+                        onChange={(e) =>
+                          setDesignDraft((p) => {
+                            const next = [...p.palette];
+                            next[idx] = { ...next[idx], hex: e.target.value.toUpperCase() };
+                            return { ...p, palette: next };
+                          })
+                        }
+                        className="w-6 h-6 rounded border border-black/15 cursor-pointer shrink-0 bg-transparent"
+                      />
+                      <input
+                        type="text"
+                        value={sw.name}
+                        onChange={(e) =>
+                          setDesignDraft((p) => {
+                            const next = [...p.palette];
+                            next[idx] = { ...next[idx], name: e.target.value };
+                            return { ...p, palette: next };
+                          })
+                        }
+                        placeholder="Color Name"
+                        className="min-w-0 flex-1 px-2 py-1 rounded bg-white border border-black/10 text-[11px]"
+                      />
+                      {designDraft.palette.length > 1 && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setDesignDraft((p) => ({
+                              ...p,
+                              palette: p.palette.filter((_, i) => i !== idx),
+                            }))
+                          }
+                          className="text-[11px] text-[#C52929] font-bold px-1 cursor-pointer"
+                          title="Remove swatch"
+                        >
+                          ×
+                        </button>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              <button
+                type="submit"
+                disabled={saving}
+                className="inline-flex items-center gap-2 px-5 py-3 rounded-xl bg-[#111111] hover:bg-[#2a2a2f] text-white text-xs font-bold cursor-pointer"
+              >
+                <Save className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>{editingDesignId ? 'Update Design Project' : 'Add Design Project'}</span>
+              </button>
+            </form>
+
+            <div className="lg:col-span-5 rounded-[26px] bg-white border border-black/[0.06] p-5 sm:p-7 space-y-3">
+              <h3 className="text-base font-extrabold text-[#111111]">
+                Current Design Projects ({designProjects.length})
+              </h3>
+              {designProjects.map((project) => (
+                <div
+                  key={project.id}
+                  className="rounded-2xl bg-[#F7F7F8] border border-black/[0.07] p-3.5 flex items-center justify-between gap-3"
+                >
+                  <div className="flex items-center gap-3 min-w-0">
+                    <img
+                      src={project.imageUrl}
+                      alt={project.title}
+                      className="w-14 h-12 rounded-lg object-contain shrink-0 bg-[#121214]"
+                    />
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5">
+                        <p className="text-xs font-bold text-[#111111] truncate">{project.title}</p>
+                        {project.beforeImageUrl && (
+                          <span className="px-1.5 py-0.5 rounded bg-[#8A85E8]/15 text-[#5E58CE] font-mono text-[9px] font-bold shrink-0">
+                            Before/After
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-[11px] text-[#66666D] truncate">
+                        {project.category} · {project.year}
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditingDesignId(project.id);
+                          setDesignDraft({
+                            ...project,
+                            beforeImageUrl: project.beforeImageUrl || '',
+                          });
+                        }}
+                        className="text-[11px] font-bold text-[#5E58CE] hover:underline mt-0.5 cursor-pointer"
+                      >
+                        Edit
+                      </button>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => handleDeleteDesign(project.id)}
+                    aria-label={`Delete ${project.title}`}
+                    className="p-2 rounded-lg bg-white border border-black/10 text-[#C52929] hover:bg-[#C52929] hover:text-white cursor-pointer shrink-0"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              ))}
+            </div>
           </div>
         </div>
       )}
