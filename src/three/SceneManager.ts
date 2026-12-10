@@ -289,11 +289,11 @@ export function mountEditorialSceneManager(
       }
 
       const targetScroll = scrollController.getProgress();
-      dampedScroll = THREE.MathUtils.damp(dampedScroll, targetScroll, 6.2, dt);
+      dampedScroll = THREE.MathUtils.damp(dampedScroll, targetScroll, 10.5, dt);
 
       const parallaxGain = responsiveProfile.parallaxGain;
-      dampedPointerX = THREE.MathUtils.damp(dampedPointerX, state.pointerX * parallaxGain, 4.5, dt);
-      dampedPointerY = THREE.MathUtils.damp(dampedPointerY, state.pointerY * parallaxGain, 4.5, dt);
+      dampedPointerX = THREE.MathUtils.damp(dampedPointerX, state.pointerX * parallaxGain, 6.8, dt);
+      dampedPointerY = THREE.MathUtils.damp(dampedPointerY, state.pointerY * parallaxGain, 6.8, dt);
 
       const pose = computeScrollChoreography(
         dampedScroll,
@@ -326,18 +326,18 @@ export function mountEditorialSceneManager(
 
       // Update composite 3-assembly sculptural choreography
       const scaleMult = responsiveProfile.sculptureScaleMultiplier;
-      dampGroupTransform(rig.prismGroup, pose.prism, scaleMult, 5.0, dt);
-      dampGroupTransform(rig.cinemaGroup, pose.cinema, scaleMult, 5.0, dt);
-      dampGroupTransform(rig.totemGroup, pose.totem, scaleMult, 5.0, dt);
+      dampGroupTransform(rig.prismGroup, pose.prism, scaleMult, 8.2, dt);
+      dampGroupTransform(rig.cinemaGroup, pose.cinema, scaleMult, 8.2, dt);
+      dampGroupTransform(rig.totemGroup, pose.totem, scaleMult, 8.2, dt);
 
-      dampedPrismSpread = THREE.MathUtils.damp(dampedPrismSpread, pose.prism.orbitSpread, 4.6, dt);
+      dampedPrismSpread = THREE.MathUtils.damp(dampedPrismSpread, pose.prism.orbitSpread, 7.2, dt);
       dampedCinemaSpread = THREE.MathUtils.damp(
         dampedCinemaSpread,
         pose.cinema.orbitSpread,
-        4.6,
+        7.2,
         dt,
       );
-      dampedTotemSpread = THREE.MathUtils.damp(dampedTotemSpread, pose.totem.orbitSpread, 4.6, dt);
+      dampedTotemSpread = THREE.MathUtils.damp(dampedTotemSpread, pose.totem.orbitSpread, 7.2, dt);
 
       rig.updateInternalMotion(
         dampedPrismSpread,

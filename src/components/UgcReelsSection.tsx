@@ -95,12 +95,12 @@ function UgcReelCard({
         <motion.article
           onMouseEnter={handleMouseEnter}
           onMouseLeave={handleMouseLeave}
-          initial={{ opacity: 0, y: 22 }}
+          initial={{ opacity: 0, y: 14 }}
           whileInView={{ opacity: 1, y: 0 }}
           viewport={REVEAL_VIEWPORT}
           transition={{
-            duration: 0.55,
-            delay: Math.min(index * 0.06, 0.24),
+            duration: 0.36,
+            delay: Math.min(index * 0.03, 0.12),
             ease: EDITORIAL_EASE,
           }}
           className={`group relative w-full rounded-[26px] overflow-hidden border transition-shadow duration-300 select-none ${
@@ -399,10 +399,10 @@ export function UgcReelsSection({ reels, sectionCopy, onSelectReel }: UgcReelsSe
       <SectionParallaxTilt maxTilt={1.1} maxShift={4}>
         {/* Section Header with Repeatable Scroll-Triggered Reveal */}
         <motion.div
-          initial={{ opacity: 0, y: 18 }}
+          initial={{ opacity: 0, y: 12 }}
           whileInView={{ opacity: 1, y: 0 }}
           viewport={REVEAL_VIEWPORT}
-          transition={{ duration: 0.55, ease: EDITORIAL_EASE }}
+          transition={{ duration: 0.36, ease: EDITORIAL_EASE }}
           className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-8"
         >
           <div className="space-y-2 max-w-xl">
@@ -435,7 +435,7 @@ export function UgcReelsSection({ reels, sectionCopy, onSelectReel }: UgcReelsSe
               onClick={() => handleManualScroll('prev')}
               disabled={centeredIndex <= 0}
               aria-label="Scroll UGC reels left"
-              className="w-10 h-10 rounded-full border theme-surface text-[var(--ink)] bg-[var(--surface-card)] border-[var(--border-strong)] hover:bg-[var(--ink)] hover:text-[var(--workspace-bg)] disabled:opacity-40 transition-colors duration-200 flex items-center justify-center cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--periwinkle)]"
+              className="w-10 h-10 rounded-full border theme-surface liquid-glass-card text-[var(--ink)] hover:bg-[var(--ink)] hover:text-[var(--workspace-bg)] disabled:opacity-40 transition-colors duration-200 flex items-center justify-center cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--periwinkle)]"
             >
               <ArrowLeft className="w-4 h-4" aria-hidden="true" />
             </button>
@@ -444,7 +444,7 @@ export function UgcReelsSection({ reels, sectionCopy, onSelectReel }: UgcReelsSe
               onClick={() => handleManualScroll('next')}
               disabled={centeredIndex >= reels.length - 1}
               aria-label="Scroll UGC reels right"
-              className="w-10 h-10 rounded-full border theme-surface text-[var(--ink)] bg-[var(--surface-card)] border-[var(--border-strong)] hover:bg-[var(--ink)] hover:text-[var(--workspace-bg)] disabled:opacity-40 transition-colors duration-200 flex items-center justify-center cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--periwinkle)]"
+              className="w-10 h-10 rounded-full border theme-surface liquid-glass-card text-[var(--ink)] hover:bg-[var(--ink)] hover:text-[var(--workspace-bg)] disabled:opacity-40 transition-colors duration-200 flex items-center justify-center cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--periwinkle)]"
             >
               <ArrowRight className="w-4 h-4" aria-hidden="true" />
             </button>

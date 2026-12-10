@@ -130,7 +130,7 @@ export function HeroBento({
         currentTransformRef.current,
         targetTransformRef.current,
         dt,
-        10.5,
+        14.0,
       );
       currentTransformRef.current = state;
       applyTransformToDom(state);
@@ -318,10 +318,10 @@ export function HeroBento({
               ============================================================ */}
           <motion.div
             style={prefersReducedMotion ? undefined : { y: leftColumnY }}
-            initial={{ opacity: 0, y: 20 }}
+            initial={{ opacity: 0, y: 14 }}
             whileInView={{ opacity: 1, y: 0 }}
             viewport={REVEAL_VIEWPORT}
-            transition={{ duration: 0.65, ease: EDITORIAL_EASE }}
+            transition={{ duration: 0.38, ease: EDITORIAL_EASE }}
             className="lg:col-span-5 flex"
           >
             <div
@@ -508,10 +508,10 @@ export function HeroBento({
             {/* Top Display Headline Row */}
             <motion.div
               style={prefersReducedMotion ? undefined : { y: rightTopY }}
-              initial={{ opacity: 0, y: 16 }}
+              initial={{ opacity: 0, y: 12 }}
               whileInView={{ opacity: 1, y: 0 }}
               viewport={REVEAL_VIEWPORT}
-              transition={{ duration: 0.6, delay: 0.06, ease: EDITORIAL_EASE }}
+              transition={{ duration: 0.36, delay: 0.02, ease: EDITORIAL_EASE }}
               className="flex items-start justify-between gap-4 px-1 pt-1"
             >
               <div className="flex items-start gap-2.5 sm:gap-4">
@@ -545,10 +545,10 @@ export function HeroBento({
             {/* Middle Row: Featured Showreel + Right Stacked Category Tiles */}
             <motion.div
               style={prefersReducedMotion ? undefined : { y: rightTopY }}
-              initial={{ opacity: 0, y: 20 }}
+              initial={{ opacity: 0, y: 14 }}
               whileInView={{ opacity: 1, y: 0 }}
               viewport={REVEAL_VIEWPORT}
-              transition={{ duration: 0.65, delay: 0.12, ease: EDITORIAL_EASE }}
+              transition={{ duration: 0.38, delay: 0.04, ease: EDITORIAL_EASE }}
               className="grid grid-cols-1 sm:grid-cols-12 gap-4 xl:gap-5 flex-1"
             >
               {/* Center Featured Showreel Card (7 cols) */}
@@ -665,10 +665,10 @@ export function HeroBento({
             {/* Bottom Row: Charcoal Clients Tile + Split Obsidian/Apricot AI & Editorial Tile */}
             <motion.div
               style={prefersReducedMotion ? undefined : { y: rightBottomY }}
-              initial={{ opacity: 0, y: 20 }}
+              initial={{ opacity: 0, y: 14 }}
               whileInView={{ opacity: 1, y: 0 }}
               viewport={REVEAL_VIEWPORT}
-              transition={{ duration: 0.65, delay: 0.18, ease: EDITORIAL_EASE }}
+              transition={{ duration: 0.38, delay: 0.06, ease: EDITORIAL_EASE }}
               className="grid grid-cols-1 sm:grid-cols-12 gap-4 xl:gap-5"
             >
               {/* Left Dark Charcoal Card: Clients */}

@@ -363,9 +363,8 @@ function MobileCompactHeader({
 
   return (
     <header
-      className="lg:hidden sticky top-0 z-40 border-b rounded-t-[24px] theme-surface"
+      className="lg:hidden sticky top-0 z-40 border-b rounded-t-[24px] theme-surface liquid-glass-nav"
       style={{
-        backgroundColor: 'color-mix(in srgb, var(--workspace-bg) 96%, transparent)',
         borderColor: 'var(--border-subtle)',
       }}
     >
@@ -442,10 +441,8 @@ function MobileCompactHeader({
             onClick={() => setMenuOpen((prev) => !prev)}
             aria-expanded={menuOpen}
             aria-label={menuOpen ? 'Close navigation menu' : 'Open navigation menu'}
-            className="sm:hidden inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-semibold cursor-pointer theme-surface"
+            className="sm:hidden inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-semibold cursor-pointer theme-surface liquid-glass-card"
             style={{
-              backgroundColor: 'var(--surface-card)',
-              borderColor: 'var(--border-strong)',
               color: 'var(--ink)',
             }}
           >
@@ -472,10 +469,9 @@ function MobileCompactHeader({
             initial={{ opacity: 0, height: 0 }}
             animate={{ opacity: 1, height: 'auto' }}
             exit={{ opacity: 0, height: 0 }}
-            transition={{ duration: 0.22, ease: EDITORIAL_EASE }}
-            className="sm:hidden overflow-hidden border-t theme-surface"
+            transition={{ duration: 0.18, ease: EDITORIAL_EASE }}
+            className="sm:hidden overflow-hidden border-t theme-surface liquid-glass-nav"
             style={{
-              backgroundColor: 'var(--workspace-bg)',
               borderColor: 'var(--border-subtle)',
             }}
           >

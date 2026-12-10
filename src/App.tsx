@@ -154,31 +154,7 @@ export default function App() {
   const { scrollYProgress } = useScroll();
   const scaleX = useSpring(scrollYProgress, SCROLL_PARALLAX_SPRING);
 
-  const [isAmbientReady, setIsAmbientReady] = useState(false);
-
-  // Defer ambient 3D stage & physics cursor until after initial Hero first paint
-  useEffect(() => {
-    let cancelled = false;
-    const activate = () => {
-      if (!cancelled) setIsAmbientReady(true);
-    };
-    const w = window as Window & {
-      requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
-      cancelIdleCallback?: (id: number) => void;
-    };
-    if (typeof w.requestIdleCallback === 'function') {
-      const idleId = w.requestIdleCallback(activate, { timeout: 220 });
-      return () => {
-        cancelled = true;
-        w.cancelIdleCallback?.(idleId);
-      };
-    }
-    const timer = globalThis.setTimeout(activate, 120);
-    return () => {
-      cancelled = true;
-      globalThis.clearTimeout(timer);
-    };
-  }, []);
+  const [isAmbientReady] = useState(true);
 
   // 1. Firebase Auth listener — strictly enforce verified primary admin & fresh JWT claims
   useEffect(() => {
@@ -383,7 +359,7 @@ export default function App() {
 
   const handleNavigate = useCallback(
     (sectionId: NavSectionId) => {
-      navScrollLockUntilRef.current = performance.now() + 1150;
+      navScrollLockUntilRef.current = performance.now() + 750;
       setActiveSection(sectionId);
       setSectionProgress(0);
 
@@ -596,7 +572,7 @@ export default function App() {
           color: 'var(--ink)',
         }}
       >
-        {/* Ambient Three.js Scroll-Choreographed 3D Sculpture Studio Backdrop (deferred past Hero FCP) */}
+        {/* Layer 1: Ambient Three.js Scroll-Choreographed 3D Sculpture Studio Backdrop */}
         {isAmbientReady && !isAdminPanelOpen && (
           <Suspense fallback={null}>
             <ThreeScrollStage
@@ -628,17 +604,24 @@ export default function App() {
           </Suspense>
         )}
 
-        {/* Main Rounded Editorial Workspace Container */}
+        {/* Layer 2: Main Rounded Editorial Liquid Glass Workspace Container */}
         <div
-          className={`relative z-10 max-w-[1380px] mx-auto rounded-[24px] lg:rounded-[32px] shadow-[0_24px_70px_rgba(17,17,17,0.08)] dark:shadow-[0_24px_80px_rgba(0,0,0,0.58)] border theme-surface transition-opacity duration-500 ${
+          data-testid="main-workspace-container"
+          className={`relative z-10 max-w-[1380px] mx-auto rounded-[24px] lg:rounded-[32px] theme-surface transition-opacity duration-300 ${
+            isAdminPanelOpen
+              ? 'border shadow-[0_24px_70px_rgba(17,17,17,0.08)] dark:shadow-[0_24px_80px_rgba(0,0,0,0.58)]'
+              : 'liquid-glass-workspace'
+          } ${
             isStagePreview && !isAdminPanelOpen ? 'opacity-10 pointer-events-none select-none' : 'opacity-100'
           }`}
-          style={{
-            backgroundColor: isAdminPanelOpen
-              ? 'var(--workspace-bg)'
-              : 'color-mix(in srgb, var(--workspace-bg) 93%, transparent)',
-            borderColor: 'var(--border-subtle)',
-          }}
+          style={
+            isAdminPanelOpen
+              ? {
+                  backgroundColor: 'var(--workspace-bg)',
+                  borderColor: 'var(--border-subtle)',
+                }
+              : undefined
+          }
         >
           <div className="flex flex-col lg:flex-row">
             {/* Left Sticky Vertical Navigation Rail (Desktop) + Compact Top Header (Mobile) */}

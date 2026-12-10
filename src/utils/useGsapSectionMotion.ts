@@ -45,12 +45,12 @@ export function useGsapSectionMotion(
           gsap.killTweensOf(clips);
           gsap.fromTo(
             clips,
-            { y: 18, opacity: 0 },
+            { y: 12, opacity: 0 },
             {
               y: 0,
               opacity: 1,
-              duration: 0.68,
-              stagger: 0.08,
+              duration: 0.38,
+              stagger: 0.04,
               ease: 'power3.out',
               overwrite: 'auto',
             },
@@ -61,7 +61,7 @@ export function useGsapSectionMotion(
           const clips = container.querySelectorAll<HTMLElement>('[data-gsap="hero-clip"]');
           if (clips.length === 0) return;
           gsap.killTweensOf(clips);
-          gsap.set(clips, { y: 18, opacity: 0 });
+          gsap.set(clips, { y: 12, opacity: 0 });
         };
 
         const playHeading = (heading: HTMLElement) => {
@@ -70,14 +70,14 @@ export function useGsapSectionMotion(
             heading,
             {
               clipPath: 'inset(0% 0% 100% 0%)',
-              y: 22,
+              y: 14,
               opacity: 0,
             },
             {
               clipPath: 'inset(0% 0% 0% 0%)',
               y: 0,
               opacity: 1,
-              duration: 0.78,
+              duration: 0.42,
               ease: 'power3.out',
               overwrite: 'auto',
               onComplete: () => {
@@ -91,7 +91,7 @@ export function useGsapSectionMotion(
           gsap.killTweensOf(heading);
           gsap.set(heading, {
             clipPath: 'inset(0% 0% 100% 0%)',
-            y: 22,
+            y: 14,
             opacity: 0,
           });
         };
@@ -104,16 +104,16 @@ export function useGsapSectionMotion(
             cards,
             {
               opacity: 0,
-              y: 32,
-              rotateX: 7,
+              y: 18,
+              rotateX: 4,
               transformPerspective: 900,
             },
             {
               opacity: 1,
               y: 0,
               rotateX: 0,
-              duration: 0.78,
-              stagger: 0.11,
+              duration: 0.42,
+              stagger: 0.05,
               ease: 'power3.out',
               overwrite: 'auto',
               clearProps: 'transform',
@@ -127,8 +127,8 @@ export function useGsapSectionMotion(
           gsap.killTweensOf(cards);
           gsap.set(cards, {
             opacity: 0,
-            y: 32,
-            rotateX: 7,
+            y: 18,
+            rotateX: 4,
             transformPerspective: 900,
           });
         };
@@ -139,7 +139,7 @@ export function useGsapSectionMotion(
               const target = entry.target as HTMLElement;
               const wasActive = activeStateMap.get(target) ?? false;
 
-              if (entry.isIntersecting && entry.intersectionRatio >= 0.08) {
+              if (entry.isIntersecting && entry.intersectionRatio >= 0.04) {
                 if (!wasActive) {
                   activeStateMap.set(target, true);
                   target.dataset.scrollReveal = 'visible';
@@ -170,8 +170,8 @@ export function useGsapSectionMotion(
             }
           },
           {
-            threshold: [0, 0.08, 0.18],
-            rootMargin: '0px 0px -4% 0px',
+            threshold: [0, 0.04, 0.12],
+            rootMargin: '0px 0px -2% 0px',
           },
         );
 

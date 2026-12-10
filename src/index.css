@@ -67,10 +67,96 @@ body {
 /* Smooth theme surface morphing for workspace, cards, borders, and controls */
 .theme-surface {
   transition:
-    background-color 360ms cubic-bezier(0.22, 1, 0.36, 1),
-    border-color 320ms cubic-bezier(0.22, 1, 0.36, 1),
-    color 260ms cubic-bezier(0.22, 1, 0.36, 1),
-    box-shadow 360ms cubic-bezier(0.22, 1, 0.36, 1);
+    background-color 280ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 260ms cubic-bezier(0.22, 1, 0.36, 1),
+    color 220ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 280ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* ============================================================================
+   Apple-Inspired Liquid Glass Surface Architecture (3-Layer Depth System)
+   Layer 1: 3D Background Stage (fixed z-0)
+   Layer 2: Translucent Liquid Glass Surfaces (backdrop-filter blur + specular rim)
+   Layer 3: Razor-Sharp Foreground Text & Media (zero foreground blur)
+   ============================================================================ */
+.liquid-glass-workspace {
+  background-color: color-mix(in srgb, var(--workspace-bg) 64%, transparent);
+  backdrop-filter: blur(24px) saturate(175%);
+  -webkit-backdrop-filter: blur(24px) saturate(175%);
+  border: 1px solid rgba(255, 255, 255, 0.52);
+  box-shadow:
+    inset 0 1px 0 0 rgba(255, 255, 255, 0.78),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.22),
+    0 24px 70px rgba(17, 17, 17, 0.09);
+}
+
+.dark .liquid-glass-workspace {
+  background-color: color-mix(in srgb, var(--workspace-bg) 66%, transparent);
+  border: 1px solid rgba(255, 255, 255, 0.13);
+  box-shadow:
+    inset 0 1px 0 0 rgba(255, 255, 255, 0.18),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.06),
+    0 24px 80px rgba(0, 0, 0, 0.62);
+}
+
+.liquid-glass-card {
+  background-color: color-mix(in srgb, var(--surface-card) 72%, transparent);
+  backdrop-filter: blur(18px) saturate(165%);
+  -webkit-backdrop-filter: blur(18px) saturate(165%);
+  border: 1px solid rgba(255, 255, 255, 0.56);
+  box-shadow:
+    inset 0 1px 0 0 rgba(255, 255, 255, 0.82),
+    0 10px 28px rgba(17, 17, 17, 0.05);
+}
+
+.dark .liquid-glass-card {
+  background-color: color-mix(in srgb, var(--surface-card) 72%, transparent);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow:
+    inset 0 1px 0 0 rgba(255, 255, 255, 0.16),
+    0 12px 34px rgba(0, 0, 0, 0.45);
+}
+
+.liquid-glass-nav {
+  background-color: color-mix(in srgb, var(--workspace-bg) 74%, transparent);
+  backdrop-filter: blur(20px) saturate(170%);
+  -webkit-backdrop-filter: blur(20px) saturate(170%);
+  box-shadow: inset 0 1px 0 0 rgba(255, 255, 255, 0.65);
+}
+
+.dark .liquid-glass-nav {
+  background-color: color-mix(in srgb, var(--workspace-bg) 74%, transparent);
+  box-shadow: inset 0 1px 0 0 rgba(255, 255, 255, 0.14);
+}
+
+.liquid-glass-pill {
+  background-color: color-mix(in srgb, var(--surface-elevated) 72%, transparent);
+  backdrop-filter: blur(14px) saturate(155%);
+  -webkit-backdrop-filter: blur(14px) saturate(155%);
+  border: 1px solid rgba(255, 255, 255, 0.45);
+  box-shadow: inset 0 1px 0 0 rgba(255, 255, 255, 0.62);
+}
+
+.dark .liquid-glass-pill {
+  background-color: color-mix(in srgb, var(--surface-elevated) 72%, transparent);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  box-shadow: inset 0 1px 0 0 rgba(255, 255, 255, 0.14);
+}
+
+/* Graceful fallback when backdrop-filter is unavailable */
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .liquid-glass-workspace {
+    background-color: color-mix(in srgb, var(--workspace-bg) 93%, transparent);
+  }
+  .liquid-glass-card {
+    background-color: color-mix(in srgb, var(--surface-card) 95%, transparent);
+  }
+  .liquid-glass-nav {
+    background-color: color-mix(in srgb, var(--workspace-bg) 95%, transparent);
+  }
+  .liquid-glass-pill {
+    background-color: var(--surface-elevated);
+  }
 }
 
 /* Vertical rail writing mode matching reference layout */

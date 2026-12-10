@@ -70,6 +70,16 @@ import {
   isEditorialRetouchCategory,
   isProjectPublished,
 } from '../utils/portfolioLogic';
+import {
+  acceptAiFieldSuggestion,
+  acceptAllAiSuggestions,
+  mergeAiSuggestionsWithDraft,
+  rejectAiFieldSuggestion,
+  rejectAllAiSuggestions,
+  type AiFieldSuggestionMap,
+  type AiSuggestionSource,
+  type DesignAiFieldKey,
+} from '../utils/aiAutoFillLogic';
 import { normalizeImageUrl } from '../utils/imageUrl';
 
 type AdminTab =
@@ -182,7 +192,7 @@ const EMPTY_DESIGN_PROJECT: Omit<DesignProject, 'id'> = {
     { name: 'Highlight', hex: '#FFC966' },
     { name: 'Obsidian', hex: '#121214' },
   ],
-  tools: ['Photoshop', 'Canva'],
+  tools: [],
   rationale: '',
   deliverables: 'Visual Suite · Print & Social Exports',
   sortOrder: 0,
@@ -400,6 +410,111 @@ function AdminBeforeAfterPreview({
   );
 }
 
+function AiFieldHeaderControls({
+  label,
+  required = false,
+  fieldKey,
+  suggestion,
+  isManuallyEdited,
+  isLoading,
+  onAccept,
+  onReject,
+  onRegenerate,
+}: {
+  label: string;
+  required?: boolean;
+  fieldKey: DesignAiFieldKey;
+  suggestion?: {
+    source: AiSuggestionSource;
+    accepted: boolean;
+  };
+  isManuallyEdited: boolean;
+  isLoading: boolean;
+  onAccept: (field: DesignAiFieldKey) => void;
+  onReject: (field: DesignAiFieldKey) => void;
+  onRegenerate: (field: DesignAiFieldKey) => void;
+}) {
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-1.5 mb-1">
+      <div className="flex flex-wrap items-center gap-1.5">
+        <label className="block text-xs font-bold text-[#111111]">
+          {label}
+          {required ? ' *' : ''}
+        </label>
+        {suggestion && (
+          <span
+            data-testid={`ai-badge-${fieldKey}`}
+            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold ${
+              suggestion.source === 'visual-evidence'
+                ? 'bg-[#1D7A46]/14 text-[#1D7A46]'
+                : 'bg-[#8A85E8]/16 text-[#5E58CE]'
+            }`}
+            title={
+              suggestion.source === 'visual-evidence'
+                ? 'Identified directly from visual evidence in the uploaded image(s)'
+                : 'AI creative interpretation based on visual style and category'
+            }
+          >
+            <Sparkles className="w-2.5 h-2.5" aria-hidden="true" />
+            <span>
+              {suggestion.source === 'visual-evidence'
+                ? 'AI · Visually Identified'
+                : 'AI · Suggested'}
+            </span>
+          </span>
+        )}
+        {!suggestion && isManuallyEdited && (
+          <span className="px-1.5 py-0.5 rounded bg-black/[0.06] text-[#55555B] font-mono text-[9.5px] font-semibold">
+            Manual Edit Preserved
+          </span>
+        )}
+      </div>
+
+      <div className="flex items-center gap-1">
+        {suggestion && (
+          <>
+            <button
+              type="button"
+              data-testid={`ai-accept-${fieldKey}`}
+              onClick={() => onAccept(fieldKey)}
+              title="Accept AI suggestion"
+              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#1D7A46]/15 hover:bg-[#1D7A46] text-[#1D7A46] hover:text-white text-[10px] font-bold transition-colors cursor-pointer"
+            >
+              <Check className="w-2.5 h-2.5" aria-hidden="true" />
+              <span>Accept</span>
+            </button>
+            <button
+              type="button"
+              data-testid={`ai-reject-${fieldKey}`}
+              onClick={() => onReject(fieldKey)}
+              title="Reject suggestion and revert to previous value"
+              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#FFF2F2] hover:bg-[#C52929] text-[#C52929] hover:text-white text-[10px] font-bold transition-colors cursor-pointer"
+            >
+              <RotateCcw className="w-2.5 h-2.5" aria-hidden="true" />
+              <span>Revert</span>
+            </button>
+          </>
+        )}
+        <button
+          type="button"
+          disabled={isLoading}
+          data-testid={`ai-regenerate-${fieldKey}`}
+          onClick={() => onRegenerate(fieldKey)}
+          title={`Regenerate only ${label} with AI`}
+          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#F2F1FD] hover:bg-[#8A85E8] text-[#5E58CE] hover:text-white text-[10px] font-bold transition-colors disabled:opacity-50 cursor-pointer"
+        >
+          {isLoading ? (
+            <Loader2 className="w-2.5 h-2.5 animate-spin" aria-hidden="true" />
+          ) : (
+            <Sparkles className="w-2.5 h-2.5" aria-hidden="true" />
+          )}
+          <span>{isLoading ? 'Generating...' : 'Regenerate'}</span>
+        </button>
+      </div>
+    </div>
+  );
+}
+
 export function AdminDashboard({
   adminEmail,
   isUsingCloudDefaults,
@@ -419,7 +534,18 @@ export function AdminDashboard({
 
   // AI Auto-Fill State
   const [aiLoadingKind, setAiLoadingKind] = useState<'design' | 'ugc' | 'section' | null>(null);
+  const [aiLoadingField, setAiLoadingField] = useState<'all' | DesignAiFieldKey | null>(null);
   const [autoFillOnUpload, setAutoFillOnUpload] = useState<boolean>(true);
+  const [aiSuggestions, setAiSuggestions] = useState<AiFieldSuggestionMap>({});
+  const [manuallyEditedFields, setManuallyEditedFields] = useState<Set<DesignAiFieldKey>>(
+    () => new Set(),
+  );
+  const [aiAnalysisSummary, setAiAnalysisSummary] = useState<{
+    visualEvidenceSummary: string;
+    creativeInterpretationNotes: string;
+    analyzedImageCount: number;
+  } | null>(null);
+  const [aiErrorMessage, setAiErrorMessage] = useState<string | null>(null);
 
   // Design Category Manager State
   const [newCategoryInput, setNewCategoryInput] = useState('');
@@ -464,12 +590,78 @@ export function AdminDashboard({
     }, 4200);
   };
 
-  // --- AI Auto-Fill Details Handler ---
+  const resetDesignAiState = () => {
+    setAiSuggestions({});
+    setManuallyEditedFields(new Set());
+    setAiAnalysisSummary(null);
+    setAiErrorMessage(null);
+    setAiLoadingField(null);
+  };
+
+  const markFieldManuallyEdited = (field: DesignAiFieldKey) => {
+    setManuallyEditedFields((prev) => {
+      const next = new Set(prev);
+      next.add(field);
+      return next;
+    });
+    setAiSuggestions((prev) => acceptAiFieldSuggestion(prev, field));
+  };
+
+  const handleAcceptSingleAiField = (field: DesignAiFieldKey) => {
+    setAiSuggestions((prev) => acceptAiFieldSuggestion(prev, field));
+    setManuallyEditedFields((prev) => {
+      const next = new Set(prev);
+      next.add(field);
+      return next;
+    });
+  };
+
+  const handleRejectSingleAiField = (field: DesignAiFieldKey) => {
+    const { nextDraft, nextSuggestions } = rejectAiFieldSuggestion(
+      designDraft,
+      aiSuggestions,
+      field,
+    );
+    setDesignDraft(nextDraft);
+    setAiSuggestions(nextSuggestions);
+  };
+
+  const handleAcceptAllDesignAiSuggestions = () => {
+    const acceptedKeys = Object.keys(aiSuggestions) as DesignAiFieldKey[];
+    setAiSuggestions(acceptAllAiSuggestions());
+    setManuallyEditedFields((prev) => {
+      const next = new Set(prev);
+      for (const k of acceptedKeys) next.add(k);
+      return next;
+    });
+    notify('Accepted all AI-suggested fields. Ready to review, edit, or publish.');
+  };
+
+  const handleRejectAllDesignAiSuggestions = () => {
+    const { nextDraft, nextSuggestions } = rejectAllAiSuggestions(designDraft, aiSuggestions);
+    setDesignDraft(nextDraft);
+    setAiSuggestions(nextSuggestions);
+    notify('Reverted AI suggestions back to previous field values.');
+  };
+
+  // --- AI Auto-Fill Details Handler (Multi-Image, Category-Aware, Single-Field or All) ---
   const handleAiAutoFill = async (
     kind: 'design' | 'ugc' | 'section',
     overrideImageUrl?: string,
+    options?: {
+      targetField?: 'all' | DesignAiFieldKey;
+      forceOverwriteManual?: boolean;
+      overrideBeforeImageUrl?: string;
+      overrideGalleryImages?: string[];
+    },
   ) => {
+    const requestedTargetField = options?.targetField ?? 'all';
     setAiLoadingKind(kind);
+    if (kind === 'design') {
+      setAiLoadingField(requestedTargetField);
+      setAiErrorMessage(null);
+    }
+
     try {
       const payload =
         kind === 'design'
@@ -479,9 +671,15 @@ export function AdminDashboard({
               subtitle: designDraft.subtitle,
               client: designDraft.client,
               category: designDraft.category,
+              year: designDraft.year,
               imageUrl: overrideImageUrl ?? designDraft.imageUrl,
+              beforeImageUrl: options?.overrideBeforeImageUrl ?? designDraft.beforeImageUrl ?? '',
+              galleryImages: options?.overrideGalleryImages ?? designDraft.galleryImages ?? [],
+              tools: designDraft.tools,
+              deliverables: designDraft.deliverables,
               notes: designDraft.rationale,
               categories: activeCategories,
+              targetField: requestedTargetField,
             }
           : kind === 'ugc'
             ? {
@@ -512,51 +710,74 @@ export function AdminDashboard({
       const d = json.details;
 
       if (kind === 'design') {
-        setDesignDraft((prev) => ({
-          ...prev,
-          imageUrl: overrideImageUrl ?? prev.imageUrl,
-          title: typeof d.title === 'string' && d.title.trim() ? d.title.trim() : prev.title,
-          subtitle:
-            typeof d.subtitle === 'string' && d.subtitle.trim() ? d.subtitle.trim() : prev.subtitle,
-          client: typeof d.client === 'string' && d.client.trim() ? d.client.trim() : prev.client,
-          category:
-            typeof d.category === 'string' && activeCategories.includes(d.category.trim())
-              ? d.category.trim()
-              : prev.category || activeCategories[0],
-          year: typeof d.year === 'string' && d.year.trim() ? d.year.trim() : prev.year,
-          aspectClass: [
-            'aspect-[4/3]',
-            'aspect-[3/4]',
-            'aspect-[16/10]',
-            'aspect-square',
-          ].includes(d.aspectClass)
-            ? (d.aspectClass as DesignAspectClass)
-            : prev.aspectClass,
-          tools:
-            Array.isArray(d.tools) && d.tools.length > 0
-              ? d.tools.map((t: unknown) => String(t).trim()).filter(Boolean)
-              : prev.tools,
-          deliverables:
-            typeof d.deliverables === 'string' && d.deliverables.trim()
-              ? d.deliverables.trim()
-              : prev.deliverables,
-          rationale:
-            typeof d.rationale === 'string' && d.rationale.trim()
-              ? d.rationale.trim()
-              : prev.rationale,
-          palette:
-            Array.isArray(d.palette) && d.palette.length > 0
-              ? d.palette
-                  .slice(0, 5)
-                  .map((sw: { name?: string; hex?: string }, idx: number) => ({
-                    name: String(sw?.name || `Swatch ${idx + 1}`).slice(0, 40),
-                    hex: /^#[0-9A-Fa-f]{6}$/.test(String(sw?.hex || ''))
-                      ? String(sw.hex).toUpperCase()
-                      : '#8A85E8',
-                  }))
-              : prev.palette,
-        }));
-        notify('AI auto-filled design project details — review and edit any field before saving.');
+        const draftWithUpdatedImages: Omit<DesignProject, 'id'> = {
+          ...designDraft,
+          imageUrl: overrideImageUrl ?? designDraft.imageUrl,
+          beforeImageUrl:
+            options?.overrideBeforeImageUrl !== undefined
+              ? options.overrideBeforeImageUrl
+              : designDraft.beforeImageUrl,
+          galleryImages:
+            options?.overrideGalleryImages !== undefined
+              ? options.overrideGalleryImages
+              : designDraft.galleryImages,
+        };
+
+        const {
+          nextDraft,
+          nextSuggestions,
+          updatedFields,
+          preservedManualFields,
+        } = mergeAiSuggestionsWithDraft({
+          currentDraft: draftWithUpdatedImages,
+          existingSuggestions: aiSuggestions,
+          sanitizedAi: d,
+          sources: d.sources || {},
+          manuallyEditedFields,
+          targetField: requestedTargetField,
+          forceOverwriteManual: Boolean(options?.forceOverwriteManual),
+        });
+
+        setDesignDraft(nextDraft);
+        setAiSuggestions(nextSuggestions);
+
+        if (options?.forceOverwriteManual) {
+          setManuallyEditedFields(new Set());
+        } else if (requestedTargetField !== 'all') {
+          setManuallyEditedFields((prev) => {
+            const next = new Set(prev);
+            next.delete(requestedTargetField);
+            return next;
+          });
+        }
+
+        setAiAnalysisSummary({
+          visualEvidenceSummary:
+            typeof d.visualEvidenceSummary === 'string' && d.visualEvidenceSummary.trim()
+              ? d.visualEvidenceSummary.trim()
+              : 'Analyzed visual composition, color palette, and typography from the uploaded project image(s).',
+          creativeInterpretationNotes:
+            typeof d.creativeInterpretationNotes === 'string' &&
+            d.creativeInterpretationNotes.trim()
+              ? d.creativeInterpretationNotes.trim()
+              : 'Editorial copy suggestions are grounded in visual evidence and remain 100% editable.',
+          analyzedImageCount:
+            typeof d.analyzedImageCount === 'number' && d.analyzedImageCount > 0
+              ? d.analyzedImageCount
+              : 1,
+        });
+
+        if (requestedTargetField !== 'all') {
+          notify(`Regenerated "${requestedTargetField}" field with AI — review or edit freely.`);
+        } else if (preservedManualFields.length > 0) {
+          notify(
+            `AI suggested ${updatedFields.length} field(s) while preserving ${preservedManualFields.length} manually edited field(s).`,
+          );
+        } else {
+          notify(
+            'AI analyzed your project image(s) and suggested editable details — review, accept, or customize before saving.',
+          );
+        }
       } else if (kind === 'ugc') {
         setReelDraft((prev) => ({
           ...prev,
@@ -622,9 +843,17 @@ export function AdminDashboard({
         notify('AI auto-filled section content — review and edit any field before publishing.');
       }
     } catch (err) {
-      notify(err instanceof Error ? err.message : 'Could not auto-fill with AI.', true);
+      const msg =
+        err instanceof Error
+          ? err.message
+          : 'Could not auto-fill with AI. Your current work is safe — retry or edit manually.';
+      if (kind === 'design') {
+        setAiErrorMessage(msg);
+      }
+      notify(msg, true);
     } finally {
       setAiLoadingKind(null);
+      setAiLoadingField(null);
     }
   };
 
@@ -912,6 +1141,7 @@ export function AdminDashboard({
       );
       setEditingDesignId(null);
       setShowDesignLivePreview(false);
+      resetDesignAiState();
       setDesignDraft({
         ...EMPTY_DESIGN_PROJECT,
         category: activeCategories[0] || 'Brand Identity',
@@ -1003,20 +1233,24 @@ export function AdminDashboard({
     setUploadingGalleryIdx(slot);
     try {
       const dataUrl = await compressImageFileToDataUrl(file, 3840, 0.92);
-      setDesignDraft((prev) => {
-        const list = [...(prev.galleryImages || [])];
-        if (slot === 'new') {
-          if (list.length < 6) list.push(dataUrl);
-        } else if (slot >= 0 && slot < list.length) {
-          list[slot] = dataUrl;
-        }
-        return { ...prev, galleryImages: list };
-      });
+      const nextGalleryList = [...(designDraft.galleryImages || [])];
+      if (slot === 'new') {
+        if (nextGalleryList.length < 6) nextGalleryList.push(dataUrl);
+      } else if (slot >= 0 && slot < nextGalleryList.length) {
+        nextGalleryList[slot] = dataUrl;
+      }
+      setDesignDraft((prev) => ({ ...prev, galleryImages: nextGalleryList }));
       notify(
         slot === 'new'
           ? 'Additional gallery image added to project.'
           : `Gallery image #${slot + 1} replaced.`,
       );
+      if (autoFillOnUpload) {
+        void handleAiAutoFill('design', undefined, {
+          targetField: 'all',
+          overrideGalleryImages: nextGalleryList,
+        });
+      }
     } catch (err) {
       notify(err instanceof Error ? err.message : 'Failed to upload gallery image.', true);
     } finally {
@@ -2731,17 +2965,25 @@ export function AdminDashboard({
                 <div className="flex flex-wrap items-center gap-2">
                   <button
                     type="button"
+                    data-testid="ai-autofill-design-btn"
                     disabled={aiLoadingKind === 'design'}
-                    onClick={() => handleAiAutoFill('design')}
+                    onClick={() =>
+                      handleAiAutoFill('design', undefined, {
+                        targetField: 'all',
+                        forceOverwriteManual: false,
+                      })
+                    }
                     className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#8A85E8] hover:bg-[#7670df] text-white text-xs font-extrabold cursor-pointer shadow-xs disabled:opacity-60"
                   >
-                    {aiLoadingKind === 'design' ? (
+                    {aiLoadingKind === 'design' && aiLoadingField === 'all' ? (
                       <Loader2 className="w-3.5 h-3.5 animate-spin" />
                     ) : (
                       <Sparkles className="w-3.5 h-3.5" />
                     )}
                     <span>
-                      {aiLoadingKind === 'design' ? 'AI Analyzing...' : 'AI Auto-Fill Details'}
+                      {aiLoadingKind === 'design' && aiLoadingField === 'all'
+                        ? 'AI Analyzing Images...'
+                        : 'AI Auto-Fill Details'}
                     </span>
                   </button>
                   <button
@@ -2758,6 +3000,7 @@ export function AdminDashboard({
                       onClick={() => {
                         setEditingDesignId(null);
                         setShowDesignLivePreview(false);
+                        resetDesignAiState();
                         setDesignDraft({
                           ...EMPTY_DESIGN_PROJECT,
                           category: activeCategories[0] || 'Brand Identity',
@@ -2771,7 +3014,7 @@ export function AdminDashboard({
                 </div>
               </div>
 
-              <div className="rounded-xl bg-[#F7F7F8] border border-black/[0.07] px-3.5 py-2.5 flex items-center justify-between gap-3">
+              <div className="rounded-xl bg-[#F7F7F8] border border-black/[0.07] px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-3">
                 <label className="inline-flex items-center gap-2 text-xs font-semibold text-[#111111] cursor-pointer">
                   <input
                     type="checkbox"
@@ -2780,23 +3023,159 @@ export function AdminDashboard({
                     className="w-3.5 h-3.5 rounded accent-[#8A85E8]"
                   />
                   <span>
-                    Automatically fill editable project details with AI when I upload artwork
+                    Automatically analyze uploaded images with AI (preserves any fields you edit
+                    manually)
                   </span>
                 </label>
+
+                {manuallyEditedFields.size > 0 && (
+                  <button
+                    type="button"
+                    disabled={aiLoadingKind === 'design'}
+                    onClick={() =>
+                      handleAiAutoFill('design', undefined, {
+                        targetField: 'all',
+                        forceOverwriteManual: true,
+                      })
+                    }
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white border border-black/12 hover:bg-[#111111] hover:text-white text-[11px] font-bold text-[#111111] cursor-pointer"
+                    title="Regenerate every field with AI, replacing manual edits"
+                  >
+                    <RotateCcw className="w-3 h-3" aria-hidden="true" />
+                    <span>Regenerate All (Replace Manual Edits)</span>
+                  </button>
+                )}
               </div>
 
-              {/* Primary Metadata Row: Category, Status, Title, Client */}
+              {/* AI Error Banner with Non-Destructive Retry */}
+              {aiErrorMessage && (
+                <div
+                  role="alert"
+                  data-testid="ai-error-banner"
+                  className="rounded-2xl bg-[#FFF2F2] border border-[#C52929]/30 p-3.5 flex flex-wrap items-center justify-between gap-3"
+                >
+                  <div className="space-y-0.5">
+                    <p className="text-xs font-extrabold text-[#C52929]">
+                      AI Analysis Interrupted — Your Current Work Is Safe
+                    </p>
+                    <p className="text-[11px] text-[#7F1D1D]">{aiErrorMessage}</p>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        handleAiAutoFill('design', undefined, {
+                          targetField: 'all',
+                          forceOverwriteManual: false,
+                        })
+                      }
+                      className="px-3 py-1.5 rounded-xl bg-[#C52929] text-white text-[11px] font-bold cursor-pointer"
+                    >
+                      Retry AI Analysis
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setAiErrorMessage(null)}
+                      className="px-2.5 py-1.5 rounded-xl bg-white border border-black/15 text-[#111111] text-[11px] font-bold cursor-pointer"
+                    >
+                      Dismiss
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {/* AI Vision Evidence & Editable Suggestions Control Panel */}
+              {(aiAnalysisSummary || Object.keys(aiSuggestions).length > 0) && (
+                <div
+                  data-testid="ai-analysis-summary-banner"
+                  className="rounded-2xl bg-[#F4F3FE] border border-[#8A85E8]/40 p-4 space-y-3"
+                >
+                  <div className="flex flex-wrap items-start justify-between gap-3">
+                    <div className="space-y-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#8A85E8] text-white text-[10px] font-extrabold">
+                          <Sparkles className="w-2.5 h-2.5" aria-hidden="true" />
+                          <span>AI Vision Analysis</span>
+                        </span>
+                        {aiAnalysisSummary && (
+                          <span className="text-[11px] font-mono font-bold text-[#5E58CE]">
+                            Analyzed {aiAnalysisSummary.analyzedImageCount}{' '}
+                            {aiAnalysisSummary.analyzedImageCount === 1 ? 'image' : 'images'} ·{' '}
+                            {designDraft.category}
+                          </span>
+                        )}
+                      </div>
+                      {aiAnalysisSummary && (
+                        <div className="space-y-1 pt-1 text-xs">
+                          <p className="text-[#111111]">
+                            <span className="font-extrabold text-[#1D7A46]">
+                              Visually Identified:{' '}
+                            </span>
+                            {aiAnalysisSummary.visualEvidenceSummary}
+                          </p>
+                          <p className="text-[#55555B] text-[11px]">
+                            <span className="font-bold text-[#5E58CE]">
+                              Creative Interpretation:{' '}
+                            </span>
+                            {aiAnalysisSummary.creativeInterpretationNotes}
+                          </p>
+                        </div>
+                      )}
+                    </div>
+
+                    {Object.keys(aiSuggestions).length > 0 && (
+                      <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          data-testid="ai-accept-all-btn"
+                          onClick={handleAcceptAllDesignAiSuggestions}
+                          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-[#1D7A46] hover:bg-[#166037] text-white text-[11px] font-bold cursor-pointer"
+                        >
+                          <Check className="w-3 h-3" aria-hidden="true" />
+                          <span>
+                            Accept All ({Object.keys(aiSuggestions).length})
+                          </span>
+                        </button>
+                        <button
+                          type="button"
+                          data-testid="ai-reject-all-btn"
+                          onClick={handleRejectAllDesignAiSuggestions}
+                          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-white border border-black/15 hover:bg-[#FFF2F2] text-[#C52929] text-[11px] font-bold cursor-pointer"
+                        >
+                          <RotateCcw className="w-3 h-3" aria-hidden="true" />
+                          <span>Revert All</span>
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )}
+
+              {/* Primary Metadata Row: Category, Status, Title, Client, Year, Frame Ratio */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                 <div>
-                  <label className="block text-xs font-bold mb-1">Category *</label>
+                  <AiFieldHeaderControls
+                    label="Category"
+                    required
+                    fieldKey="category"
+                    suggestion={aiSuggestions.category}
+                    isManuallyEdited={manuallyEditedFields.has('category')}
+                    isLoading={aiLoadingKind === 'design' && aiLoadingField === 'category'}
+                    onAccept={handleAcceptSingleAiField}
+                    onReject={handleRejectSingleAiField}
+                    onRegenerate={(field) =>
+                      void handleAiAutoFill('design', undefined, { targetField: field })
+                    }
+                  />
                   <select
                     value={designDraft.category}
-                    onChange={(e) =>
+                    onChange={(e) => {
+                      markFieldManuallyEdited('category');
                       setDesignDraft((p) => ({
                         ...p,
                         category: e.target.value,
-                      }))
-                    }
+                      }));
+                    }}
                     className="w-full px-3.5 py-2.5 rounded-xl bg-[#F7F7F8] border border-black/10 text-xs font-semibold text-[#111111]"
                   >
                     {categorySelectOptions.map((cat) => (
@@ -2823,23 +3202,52 @@ export function AdminDashboard({
                   </select>
                 </div>
                 <div>
-                  <label className="block text-xs font-bold mb-1">Project Title *</label>
+                  <AiFieldHeaderControls
+                    label="Project Title"
+                    required
+                    fieldKey="title"
+                    suggestion={aiSuggestions.title}
+                    isManuallyEdited={manuallyEditedFields.has('title')}
+                    isLoading={aiLoadingKind === 'design' && aiLoadingField === 'title'}
+                    onAccept={handleAcceptSingleAiField}
+                    onReject={handleRejectSingleAiField}
+                    onRegenerate={(field) =>
+                      void handleAiAutoFill('design', undefined, { targetField: field })
+                    }
+                  />
                   <input
                     type="text"
                     required
                     value={designDraft.title}
-                    onChange={(e) => setDesignDraft((p) => ({ ...p, title: e.target.value }))}
+                    onChange={(e) => {
+                      markFieldManuallyEdited('title');
+                      setDesignDraft((p) => ({ ...p, title: e.target.value }));
+                    }}
                     placeholder="e.g. Velvet Hour — Editorial Skin & Tone Retouch"
                     className="w-full px-3.5 py-2.5 rounded-xl bg-[#F7F7F8] border border-black/10 text-xs"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-bold mb-1">Client</label>
+                  <AiFieldHeaderControls
+                    label="Client"
+                    fieldKey="client"
+                    suggestion={aiSuggestions.client}
+                    isManuallyEdited={manuallyEditedFields.has('client')}
+                    isLoading={aiLoadingKind === 'design' && aiLoadingField === 'client'}
+                    onAccept={handleAcceptSingleAiField}
+                    onReject={handleRejectSingleAiField}
+                    onRegenerate={(field) =>
+                      void handleAiAutoFill('design', undefined, { targetField: field })
+                    }
+                  />
                   <input
                     type="text"
                     value={designDraft.client}
-                    onChange={(e) => setDesignDraft((p) => ({ ...p, client: e.target.value }))}
-                    placeholder="e.g. Maison Lumière Editorial"
+                    onChange={(e) => {
+                      markFieldManuallyEdited('client');
+                      setDesignDraft((p) => ({ ...p, client: e.target.value }));
+                    }}
+                    placeholder="Left blank unless visible in image or entered manually"
                     className="w-full px-3.5 py-2.5 rounded-xl bg-[#F7F7F8] border border-black/10 text-xs"
                   />
                 </div>
@@ -2848,20 +3256,35 @@ export function AdminDashboard({
                   <input
                     type="text"
                     value={designDraft.year}
-                    onChange={(e) => setDesignDraft((p) => ({ ...p, year: e.target.value }))}
+                    onChange={(e) => {
+                      markFieldManuallyEdited('year');
+                      setDesignDraft((p) => ({ ...p, year: e.target.value }));
+                    }}
                     className="w-full px-3.5 py-2.5 rounded-xl bg-[#F7F7F8] border border-black/10 text-xs"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-bold mb-1">Frame Ratio</label>
+                  <AiFieldHeaderControls
+                    label="Frame Ratio"
+                    fieldKey="aspectClass"
+                    suggestion={aiSuggestions.aspectClass}
+                    isManuallyEdited={manuallyEditedFields.has('aspectClass')}
+                    isLoading={aiLoadingKind === 'design' && aiLoadingField === 'aspectClass'}
+                    onAccept={handleAcceptSingleAiField}
+                    onReject={handleRejectSingleAiField}
+                    onRegenerate={(field) =>
+                      void handleAiAutoFill('design', undefined, { targetField: field })
+                    }
+                  />
                   <select
                     value={designDraft.aspectClass}
-                    onChange={(e) =>
+                    onChange={(e) => {
+                      markFieldManuallyEdited('aspectClass');
                       setDesignDraft((p) => ({
                         ...p,
                         aspectClass: e.target.value as DesignAspectClass,
-                      }))
-                    }
+                      }));
+                    }}
                     className="w-full px-3.5 py-2.5 rounded-xl bg-[#F7F7F8] border border-black/10 text-xs"
                   >
                     <option value="aspect-[4/3]">4:3 Landscape</option>
@@ -2884,7 +3307,8 @@ export function AdminDashboard({
                       </p>
                       <p className="text-[11px] text-[#55555B]">
                         Upload or replace both the Original (Before) and Retouched (After) images.
-                        The interactive comparison slider activates automatically when both are set.
+                        AI Auto-Fill analyzes both images together to describe the visible
+                        retouching and colour-grading refinements.
                       </p>
                     </div>
                     <span className="px-2.5 py-1 rounded-lg bg-[#111111] text-white font-mono text-[10px] font-bold">
@@ -2899,6 +3323,14 @@ export function AdminDashboard({
                       label="Original (Before) Image — Unretouched Capture"
                       value={designDraft.beforeImageUrl || ''}
                       onChange={(url) => setDesignDraft((p) => ({ ...p, beforeImageUrl: url }))}
+                      onImageUploaded={(dataUrl) => {
+                        if (autoFillOnUpload) {
+                          void handleAiAutoFill('design', undefined, {
+                            targetField: 'all',
+                            overrideBeforeImageUrl: dataUrl,
+                          });
+                        }
+                      }}
                       onNotify={notify}
                       allowClear
                     />
@@ -2908,7 +3340,7 @@ export function AdminDashboard({
                       onChange={(url) => setDesignDraft((p) => ({ ...p, imageUrl: url }))}
                       onImageUploaded={(dataUrl) => {
                         if (autoFillOnUpload) {
-                          void handleAiAutoFill('design', dataUrl);
+                          void handleAiAutoFill('design', dataUrl, { targetField: 'all' });
                         }
                       }}
                       onNotify={notify}
@@ -2929,7 +3361,7 @@ export function AdminDashboard({
                     onChange={(url) => setDesignDraft((p) => ({ ...p, imageUrl: url }))}
                     onImageUploaded={(dataUrl) => {
                       if (autoFillOnUpload) {
-                        void handleAiAutoFill('design', dataUrl);
+                        void handleAiAutoFill('design', dataUrl, { targetField: 'all' });
                       }
                     }}
                     onNotify={notify}
@@ -2943,8 +3375,8 @@ export function AdminDashboard({
                           Additional Gallery Images ({(designDraft.galleryImages || []).length}/6)
                         </p>
                         <p className="text-[11px] text-[#66666D]">
-                          Upload, replace, remove, or reorder supporting project plates for the
-                          detail lightbox.
+                          Upload, replace, remove, or reorder supporting project plates. AI
+                          analyzes multiple uploaded project images together.
                         </p>
                       </div>
                       {(designDraft.galleryImages || []).length < 6 && (
@@ -3028,11 +3460,25 @@ export function AdminDashboard({
               )}
 
               <div>
-                <label className="block text-xs font-bold mb-1">Subtitle</label>
+                <AiFieldHeaderControls
+                  label="Subtitle"
+                  fieldKey="subtitle"
+                  suggestion={aiSuggestions.subtitle}
+                  isManuallyEdited={manuallyEditedFields.has('subtitle')}
+                  isLoading={aiLoadingKind === 'design' && aiLoadingField === 'subtitle'}
+                  onAccept={handleAcceptSingleAiField}
+                  onReject={handleRejectSingleAiField}
+                  onRegenerate={(field) =>
+                    void handleAiAutoFill('design', undefined, { targetField: field })
+                  }
+                />
                 <input
                   type="text"
                   value={designDraft.subtitle}
-                  onChange={(e) => setDesignDraft((p) => ({ ...p, subtitle: e.target.value }))}
+                  onChange={(e) => {
+                    markFieldManuallyEdited('subtitle');
+                    setDesignDraft((p) => ({ ...p, subtitle: e.target.value }));
+                  }}
                   placeholder="Concise one-line summary of the creative execution"
                   className="w-full px-3.5 py-2.5 rounded-xl bg-[#F7F7F8] border border-black/10 text-xs"
                 />
@@ -3040,60 +3486,100 @@ export function AdminDashboard({
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                 <div>
-                  <label className="block text-xs font-bold mb-1">Tools (comma-separated)</label>
+                  <label className="block text-xs font-bold mb-1">
+                    Tools (comma-separated — entered by administrator)
+                  </label>
                   <input
                     type="text"
                     value={designDraft.tools.join(', ')}
-                    onChange={(e) =>
+                    onChange={(e) => {
+                      markFieldManuallyEdited('tools');
                       setDesignDraft((p) => ({
                         ...p,
                         tools: e.target.value
                           .split(',')
                           .map((t) => t.trim())
                           .filter(Boolean),
-                      }))
-                    }
+                      }));
+                    }}
+                    placeholder="Optional (AI never guesses unverified software)"
                     className="w-full px-3.5 py-2.5 rounded-xl bg-[#F7F7F8] border border-black/10 text-xs"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-bold mb-1">Deliverables</label>
+                  <AiFieldHeaderControls
+                    label="Deliverables"
+                    fieldKey="deliverables"
+                    suggestion={aiSuggestions.deliverables}
+                    isManuallyEdited={manuallyEditedFields.has('deliverables')}
+                    isLoading={aiLoadingKind === 'design' && aiLoadingField === 'deliverables'}
+                    onAccept={handleAcceptSingleAiField}
+                    onReject={handleRejectSingleAiField}
+                    onRegenerate={(field) =>
+                      void handleAiAutoFill('design', undefined, { targetField: field })
+                    }
+                  />
                   <input
                     type="text"
                     value={designDraft.deliverables}
-                    onChange={(e) =>
-                      setDesignDraft((p) => ({ ...p, deliverables: e.target.value }))
-                    }
+                    onChange={(e) => {
+                      markFieldManuallyEdited('deliverables');
+                      setDesignDraft((p) => ({ ...p, deliverables: e.target.value }));
+                    }}
                     className="w-full px-3.5 py-2.5 rounded-xl bg-[#F7F7F8] border border-black/10 text-xs"
                   />
                 </div>
               </div>
 
               <div>
-                <label className="block text-xs font-bold mb-1">Design Rationale</label>
+                <AiFieldHeaderControls
+                  label="Design Rationale"
+                  fieldKey="rationale"
+                  suggestion={aiSuggestions.rationale}
+                  isManuallyEdited={manuallyEditedFields.has('rationale')}
+                  isLoading={aiLoadingKind === 'design' && aiLoadingField === 'rationale'}
+                  onAccept={handleAcceptSingleAiField}
+                  onReject={handleRejectSingleAiField}
+                  onRegenerate={(field) =>
+                    void handleAiAutoFill('design', undefined, { targetField: field })
+                  }
+                />
                 <textarea
                   rows={3}
                   value={designDraft.rationale}
-                  onChange={(e) => setDesignDraft((p) => ({ ...p, rationale: e.target.value }))}
+                  onChange={(e) => {
+                    markFieldManuallyEdited('rationale');
+                    setDesignDraft((p) => ({ ...p, rationale: e.target.value }));
+                  }}
                   className="w-full px-3.5 py-2.5 rounded-xl bg-[#F7F7F8] border border-black/10 text-xs"
                 />
               </div>
 
               {/* Editable Color Swatches (Auto-extracted by AI or customized manually) */}
               <div className="space-y-2 pt-2 border-t border-black/[0.06]">
-                <div className="flex items-center justify-between">
-                  <label className="block text-xs font-bold text-[#111111]">
-                    Project Color Swatches ({designDraft.palette.length}/5)
-                  </label>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <AiFieldHeaderControls
+                    label={`Project Color Swatches (${designDraft.palette.length}/5)`}
+                    fieldKey="palette"
+                    suggestion={aiSuggestions.palette}
+                    isManuallyEdited={manuallyEditedFields.has('palette')}
+                    isLoading={aiLoadingKind === 'design' && aiLoadingField === 'palette'}
+                    onAccept={handleAcceptSingleAiField}
+                    onReject={handleRejectSingleAiField}
+                    onRegenerate={(field) =>
+                      void handleAiAutoFill('design', undefined, { targetField: field })
+                    }
+                  />
                   {designDraft.palette.length < 5 && (
                     <button
                       type="button"
-                      onClick={() =>
+                      onClick={() => {
+                        markFieldManuallyEdited('palette');
                         setDesignDraft((p) => ({
                           ...p,
                           palette: [...p.palette, { name: 'Accent', hex: '#8A85E8' }],
-                        }))
-                      }
+                        }));
+                      }}
                       className="text-[11px] font-bold text-[#5E58CE] hover:underline cursor-pointer"
                     >
                       + Add Swatch
@@ -3109,37 +3595,40 @@ export function AdminDashboard({
                       <input
                         type="color"
                         value={/^#[0-9A-Fa-f]{6}$/.test(sw.hex) ? sw.hex : '#8A85E8'}
-                        onChange={(e) =>
+                        onChange={(e) => {
+                          markFieldManuallyEdited('palette');
                           setDesignDraft((p) => {
                             const next = [...p.palette];
                             next[idx] = { ...next[idx], hex: e.target.value.toUpperCase() };
                             return { ...p, palette: next };
-                          })
-                        }
+                          });
+                        }}
                         className="w-6 h-6 rounded border border-black/15 cursor-pointer shrink-0 bg-transparent"
                       />
                       <input
                         type="text"
                         value={sw.name}
-                        onChange={(e) =>
+                        onChange={(e) => {
+                          markFieldManuallyEdited('palette');
                           setDesignDraft((p) => {
                             const next = [...p.palette];
                             next[idx] = { ...next[idx], name: e.target.value };
                             return { ...p, palette: next };
-                          })
-                        }
+                          });
+                        }}
                         placeholder="Color Name"
                         className="min-w-0 flex-1 px-2 py-1 rounded bg-white border border-black/10 text-[11px]"
                       />
                       {designDraft.palette.length > 1 && (
                         <button
                           type="button"
-                          onClick={() =>
+                          onClick={() => {
+                            markFieldManuallyEdited('palette');
                             setDesignDraft((p) => ({
                               ...p,
                               palette: p.palette.filter((_, i) => i !== idx),
-                            }))
-                          }
+                            }));
+                          }}
                           className="text-[11px] text-[#C52929] font-bold px-1 cursor-pointer"
                           title="Remove swatch"
                         >
@@ -3339,6 +3828,7 @@ export function AdminDashboard({
                               type="button"
                               onClick={() => {
                                 setEditingDesignId(project.id);
+                                resetDesignAiState();
                                 setDesignDraft({
                                   ...project,
                                   beforeImageUrl: project.beforeImageUrl || '',

@@ -75,10 +75,10 @@ export function computeScrollChoreography(
   // 2: Design Work (0.55 - 0.80), 3: Capabilities & Footer (0.80 - 1.00)
   const activeChapterIndex = p < 0.25 ? 0 : p < 0.55 ? 1 : p < 0.8 ? 2 : 3;
 
-  // Stage preview brings the sculptural assemblies slightly closer to center so
+  // Stage preview brings the sculptural assemblies closer to center so
   // visitors can admire the full 3D models cleanly; normal portfolio mode frames
-  // them gracefully around the margins and negative-space channels.
-  const framingSpread = stagePreview ? 0.62 : 1.0;
+  // them behind the translucent Liquid Glass workspace and margins for layered depth.
+  const framingSpread = stagePreview ? 0.56 : 0.78;
 
   // Gentle vertical camera glide along the editorial scroll spine
   const camX = Math.sin(p * Math.PI * 1.4) * 1.15 + px * (stagePreview ? 1.1 : 0.45);

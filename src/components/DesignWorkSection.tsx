@@ -131,13 +131,13 @@ function EditorialProjectComparisonCard({
     <motion.div
       key={project.id}
       layout="position"
-      initial={{ opacity: 0, y: 20 }}
+      initial={{ opacity: 0, y: 14 }}
       whileInView={{ opacity: 1, y: 0 }}
       viewport={REVEAL_VIEWPORT}
       transition={{
         layout: SMOOTH_SPRING,
-        opacity: { duration: 0.55, delay: Math.min(idx * 0.05, 0.2), ease: EDITORIAL_EASE },
-        y: { duration: 0.55, delay: Math.min(idx * 0.05, 0.2), ease: EDITORIAL_EASE },
+        opacity: { duration: 0.36, delay: Math.min(idx * 0.03, 0.12), ease: EDITORIAL_EASE },
+        y: { duration: 0.36, delay: Math.min(idx * 0.03, 0.12), ease: EDITORIAL_EASE },
       }}
       data-testid={`editorial-comparison-card-${project.id}`}
     >
@@ -145,11 +145,7 @@ function EditorialProjectComparisonCard({
         <article
           onMouseEnter={() => setIsHovered(true)}
           onMouseLeave={() => setIsHovered(false)}
-          className="group block w-full text-left rounded-[24px] border overflow-hidden shadow-[0_8px_24px_rgba(17,17,17,0.04)] hover:shadow-[0_14px_34px_rgba(17,17,17,0.1)] dark:shadow-[0_10px_28px_rgba(0,0,0,0.35)] dark:hover:shadow-[0_16px_40px_rgba(0,0,0,0.55)] transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] theme-surface"
-          style={{
-            backgroundColor: 'var(--surface-card)',
-            borderColor: 'var(--border-subtle)',
-          }}
+          className="group block w-full text-left rounded-[24px] overflow-hidden hover:shadow-[0_14px_34px_rgba(17,17,17,0.1)] dark:hover:shadow-[0_16px_40px_rgba(0,0,0,0.55)] transition-all duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] theme-surface liquid-glass-card"
         >
           {/* Interactive Aligned Before / After Comparison Layer */}
           <div
@@ -391,15 +387,11 @@ function BeforeAfterSliderCard({
   return (
     <TiltBentoCard maxTilt={2.5}>
       <motion.div
-        initial={{ opacity: 0, y: 20 }}
+        initial={{ opacity: 0, y: 14 }}
         whileInView={{ opacity: 1, y: 0 }}
         viewport={REVEAL_VIEWPORT}
-        transition={{ duration: 0.6, ease: EDITORIAL_EASE }}
-        className="rounded-[26px] border overflow-hidden shadow-[0_8px_24px_rgba(17,17,17,0.04)] dark:shadow-[0_12px_34px_rgba(0,0,0,0.4)] theme-surface"
-        style={{
-          backgroundColor: 'var(--surface-card)',
-          borderColor: 'var(--border-subtle)',
-        }}
+        transition={{ duration: 0.38, ease: EDITORIAL_EASE }}
+        className="rounded-[26px] overflow-hidden theme-surface liquid-glass-card"
       >
         <div className="grid grid-cols-1 lg:grid-cols-12 items-stretch">
           {/* Interactive Comparison Viewport (7 cols) */}
@@ -492,7 +484,6 @@ function BeforeAfterSliderCard({
             data-cursor="bento"
             data-cursor-tone="neutral"
             className="lg:col-span-5 p-6 sm:p-8 flex flex-col justify-between gap-6 theme-surface"
-            style={{ backgroundColor: 'var(--surface-card)' }}
           >
             <div className="space-y-3">
               <div
@@ -682,13 +673,13 @@ export function DesignWorkSection({
     <motion.div
       key={project.id}
       layout="position"
-      initial={{ opacity: 0, y: 20 }}
+      initial={{ opacity: 0, y: 14 }}
       whileInView={{ opacity: 1, y: 0 }}
       viewport={REVEAL_VIEWPORT}
       transition={{
         layout: SMOOTH_SPRING,
-        opacity: { duration: 0.55, delay: Math.min(idx * 0.05, 0.2), ease: EDITORIAL_EASE },
-        y: { duration: 0.55, delay: Math.min(idx * 0.05, 0.2), ease: EDITORIAL_EASE },
+        opacity: { duration: 0.36, delay: Math.min(idx * 0.03, 0.12), ease: EDITORIAL_EASE },
+        y: { duration: 0.36, delay: Math.min(idx * 0.03, 0.12), ease: EDITORIAL_EASE },
       }}
       data-testid={`standard-project-card-${project.id}`}
     >
@@ -700,11 +691,7 @@ export function DesignWorkSection({
           data-cursor-label="Inspect"
           data-cursor-tone="neutral"
           aria-label={`Inspect ${project.title} in lightbox`}
-          className="group block w-full text-left rounded-[24px] border overflow-hidden shadow-[0_8px_24px_rgba(17,17,17,0.04)] hover:shadow-[0_14px_34px_rgba(17,17,17,0.1)] dark:shadow-[0_10px_28px_rgba(0,0,0,0.35)] dark:hover:shadow-[0_16px_40px_rgba(0,0,0,0.55)] transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--periwinkle)] theme-surface"
-          style={{
-            backgroundColor: 'var(--surface-card)',
-            borderColor: 'var(--border-subtle)',
-          }}
+          className="group block w-full text-left rounded-[24px] overflow-hidden hover:shadow-[0_14px_34px_rgba(17,17,17,0.1)] dark:hover:shadow-[0_16px_40px_rgba(0,0,0,0.55)] transition-all duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--periwinkle)] theme-surface liquid-glass-card"
         >
           <div
             className={`relative w-full ${
@@ -802,10 +789,10 @@ export function DesignWorkSection({
       <SectionParallaxTilt maxTilt={1.1} maxShift={4}>
         {/* Header + Interactive Category Filter Bar */}
         <motion.div
-          initial={{ opacity: 0, y: 18 }}
+          initial={{ opacity: 0, y: 12 }}
           whileInView={{ opacity: 1, y: 0 }}
           viewport={REVEAL_VIEWPORT}
-          transition={{ duration: 0.55, ease: EDITORIAL_EASE }}
+          transition={{ duration: 0.36, ease: EDITORIAL_EASE }}
           className="flex flex-col lg:flex-row lg:items-end justify-between gap-6 mb-8 sm:mb-10"
         >
           <div className="space-y-2 max-w-xl">
@@ -835,8 +822,7 @@ export function DesignWorkSection({
           <div
             role="tablist"
             aria-label="Filter design work by category"
-            className="flex flex-wrap items-center gap-1.5 p-1.5 rounded-2xl self-start lg:self-end theme-surface"
-            style={{ backgroundColor: 'var(--surface-elevated)' }}
+            className="flex flex-wrap items-center gap-1.5 p-1.5 rounded-2xl self-start lg:self-end theme-surface liquid-glass-pill"
           >
             {filterCategories.map((category) => {
               const isActive = effectiveCategory === category;
@@ -880,8 +866,7 @@ export function DesignWorkSection({
           </span>
 
           <div
-            className="inline-flex items-center gap-1 p-1 rounded-xl"
-            style={{ backgroundColor: 'var(--surface-elevated)' }}
+            className="inline-flex items-center gap-1 p-1 rounded-xl liquid-glass-pill"
           >
             <button
               type="button"

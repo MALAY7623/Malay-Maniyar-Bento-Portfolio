@@ -22,11 +22,7 @@ export function ClientsSection({ capabilities }: ClientsSectionProps) {
                 data-gsap="spatial-card"
                 data-cursor="bento"
                 data-cursor-tone="neutral"
-                className="group w-full rounded-[26px] border p-6 sm:p-7 flex flex-col justify-between gap-6 shadow-[0_6px_18px_rgba(17,17,17,0.03)] dark:shadow-[0_10px_28px_rgba(0,0,0,0.35)] hover:-translate-y-1 transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] theme-surface"
-                style={{
-                  backgroundColor: 'var(--surface-card)',
-                  borderColor: 'var(--border-subtle)',
-                }}
+                className="group w-full rounded-[26px] p-6 sm:p-7 flex flex-col justify-between gap-6 hover:-translate-y-1 transition-all duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] theme-surface liquid-glass-card"
               >
                 <div>
                   <div className="flex items-center justify-between mb-5">
