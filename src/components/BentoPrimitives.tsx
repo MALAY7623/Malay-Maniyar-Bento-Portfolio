@@ -286,7 +286,7 @@ export function ResilientImage({
       <div
         role="img"
         aria-label={alt}
-        className="w-full h-full flex flex-col items-center justify-center p-6 text-center select-none"
+        className="w-full min-h-[220px] h-full flex flex-col items-center justify-center p-6 text-center select-none"
         style={{
           background: `linear-gradient(135deg, ${fallbackAccent}28 0%, #121214 100%)`,
         }}
@@ -299,6 +299,11 @@ export function ResilientImage({
     );
   }
 
+  const isExternalHttp = /^https?:\/\//i.test(activeSrc);
+  const effectiveReferrerPolicy: React.HTMLAttributeReferrerPolicy | undefined = isExternalHttp
+    ? 'no-referrer'
+    : undefined;
+
   const mergedStyle: React.CSSProperties = {
     imageRendering: 'auto',
     ...style,
@@ -310,12 +315,12 @@ export function ResilientImage({
         ref={imgRef}
         src={activeSrc}
         alt={alt}
-        referrerPolicy="no-referrer"
+        referrerPolicy={effectiveReferrerPolicy}
         onLoad={handleImageLoad}
         onError={handleImageError}
         className={className}
         style={mergedStyle}
-        loading={priority ? 'eager' : 'lazy'}
+        loading="eager"
         decoding="async"
         fetchPriority={priority ? 'high' : 'auto'}
       />
@@ -325,7 +330,11 @@ export function ResilientImage({
   const swatchHex = placeholderColor || fallbackAccent;
 
   return (
-    <div className="relative w-full h-full overflow-hidden">
+    <div
+      className={`relative w-full h-full overflow-hidden ${
+        !isLoaded ? 'min-h-[220px]' : ''
+      }`}
+    >
       {/* Soft ambient color underlay visible beneath the frosted backdrop-filter veil while loading */}
       {showPlaceholder && (
         <div
@@ -343,14 +352,14 @@ export function ResilientImage({
         ref={imgRef}
         src={activeSrc}
         alt={alt}
-        referrerPolicy="no-referrer"
+        referrerPolicy={effectiveReferrerPolicy}
         onLoad={handleImageLoad}
         onError={handleImageError}
         className={`${className} transition-[opacity,transform] duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] ${
-          isLoaded ? 'opacity-100' : 'opacity-0 scale-[1.04]'
+          isLoaded ? 'opacity-100' : 'opacity-0 scale-[1.02]'
         }`}
         style={mergedStyle}
-        loading={priority ? 'eager' : 'lazy'}
+        loading="eager"
         decoding="async"
         fetchPriority={priority ? 'high' : 'auto'}
       />

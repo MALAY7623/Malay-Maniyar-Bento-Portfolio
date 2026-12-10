@@ -109,16 +109,41 @@ export function resolveImageCandidates(rawUrl: string, fallbackUrl?: string): st
   const trimmed = (rawUrl || '').trim();
   const driveId = extractGoogleDriveFileId(trimmed);
 
+  const pushLocalAssetVariants = (url: string) => {
+    const clean = normalizeImageUrl(url);
+    if (!clean) return;
+    const srcMatch = clean.match(/^\/src\/assets\/images\/(.+)$/);
+    if (srcMatch?.[1]) {
+      pushUnique(`/assets/images/${srcMatch[1]}`);
+      pushUnique(clean);
+      return;
+    }
+    const pubMatch = clean.match(/^\/assets\/images\/(.+)$/);
+    if (pubMatch?.[1]) {
+      pushUnique(clean);
+      pushUnique(`/src/assets/images/${pubMatch[1]}`);
+      return;
+    }
+    pushUnique(clean);
+  };
+
   if (driveId) {
     pushUnique(`https://lh3.googleusercontent.com/d/${driveId}=s0`);
     pushUnique(`https://lh3.googleusercontent.com/d/${driveId}=w4096`);
     pushUnique(`https://drive.google.com/thumbnail?id=${driveId}&sz=w4096`);
   } else if (trimmed) {
-    pushUnique(normalizeImageUrl(trimmed));
+    pushLocalAssetVariants(trimmed);
   }
 
   if (fallbackUrl) {
-    pushUnique(normalizeImageUrl(fallbackUrl));
+    const fbTrimmed = fallbackUrl.trim();
+    const fbDriveId = extractGoogleDriveFileId(fbTrimmed);
+    if (fbDriveId) {
+      pushUnique(`https://lh3.googleusercontent.com/d/${fbDriveId}=s0`);
+      pushUnique(`https://lh3.googleusercontent.com/d/${fbDriveId}=w4096`);
+    } else if (fbTrimmed) {
+      pushLocalAssetVariants(fbTrimmed);
+    }
   }
 
   return candidates;

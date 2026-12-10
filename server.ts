@@ -32,26 +32,31 @@ async function resolveImagePart(imageUrl?: string): Promise<InlineImagePart | nu
     };
   }
 
-  // 2. Local project asset (/src/assets/...)
-  if (trimmed.startsWith('/src/assets/')) {
+  // 2. Local project asset (/src/assets/... or /assets/images/...)
+  if (trimmed.startsWith('/src/assets/') || trimmed.startsWith('/assets/images/')) {
     try {
       const cleanRel = trimmed.split('?')[0].replace(/^\//, '');
-      const fullPath = path.resolve(process.cwd(), cleanRel);
-      if (fullPath.startsWith(process.cwd()) && fs.existsSync(fullPath)) {
-        const buffer = fs.readFileSync(fullPath);
-        const ext = path.extname(fullPath).toLowerCase();
-        const mimeType =
-          ext === '.png'
-            ? 'image/png'
-            : ext === '.webp'
-              ? 'image/webp'
-              : 'image/jpeg';
-        return {
-          inlineData: {
-            mimeType,
-            data: buffer.toString('base64'),
-          },
-        };
+      const candidatePaths = [
+        path.resolve(process.cwd(), cleanRel),
+        path.resolve(process.cwd(), 'public', cleanRel),
+      ];
+      for (const fullPath of candidatePaths) {
+        if (fullPath.startsWith(process.cwd()) && fs.existsSync(fullPath)) {
+          const buffer = fs.readFileSync(fullPath);
+          const ext = path.extname(fullPath).toLowerCase();
+          const mimeType =
+            ext === '.png'
+              ? 'image/png'
+              : ext === '.webp'
+                ? 'image/webp'
+                : 'image/jpeg';
+          return {
+            inlineData: {
+              mimeType,
+              data: buffer.toString('base64'),
+            },
+          };
+        }
       }
     } catch {
       return null;
@@ -249,6 +254,10 @@ const CUSTOM_SECTION_SCHEMA: Schema = {
 async function startServer() {
   const app = express();
   app.use(express.json({ limit: '4mb' }));
+
+  // Serve high-resolution portfolio images directly in both dev and production
+  app.use('/assets/images', express.static(path.join(process.cwd(), 'public/assets/images')));
+  app.use('/src/assets/images', express.static(path.join(process.cwd(), 'src/assets/images')));
 
   app.post('/api/ai/project-details', async (req, res) => {
     try {

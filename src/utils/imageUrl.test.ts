@@ -68,9 +68,13 @@ test('resolveImageCandidates builds ordered original-resolution Drive + high-res
       `https://lh3.googleusercontent.com/d/${id}=s0`,
       `https://lh3.googleusercontent.com/d/${id}=w4096`,
       `https://drive.google.com/thumbnail?id=${id}&sz=w4096`,
+      '/assets/images/malay_portrait_bw_1795170070075.jpg',
       fallback,
     ],
   );
 
-  assert.deepEqual(resolveImageCandidates('', fallback), [fallback]);
+  assert.deepEqual(resolveImageCandidates('', fallback), [
+    '/assets/images/malay_portrait_bw_1795170070075.jpg',
+    fallback,
+  ]);
 });

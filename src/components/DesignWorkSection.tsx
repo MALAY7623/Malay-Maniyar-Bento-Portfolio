@@ -55,7 +55,7 @@ function BeforeAfterSliderCard({
 }) {
   const [splitPercent, setSplitPercent] = useState(52);
   const [isDragging, setIsDragging] = useState(false);
-  const [fitOriginal, setFitOriginal] = useState(false);
+  const [fitOriginal, setFitOriginal] = useState(true);
   const [uploadingSlot, setUploadingSlot] = useState<'before' | 'after' | null>(null);
   const [uploadStatus, setUploadStatus] = useState<string | null>(null);
   const frameRef = useRef<HTMLDivElement>(null);
@@ -154,14 +154,20 @@ function BeforeAfterSliderCard({
             data-cursor="drag"
             data-cursor-label="Drag"
             data-cursor-tone="apricot"
-            className="lg:col-span-7 relative aspect-[4/3] lg:aspect-auto lg:min-h-[390px] overflow-hidden cursor-ew-resize select-none touch-none focus-visible:outline-2 focus-visible:outline-offset-[-3px] focus-visible:outline-[var(--periwinkle)]"
+            className={`lg:col-span-7 relative ${
+              fitOriginal ? '' : 'aspect-[4/3] lg:aspect-auto lg:min-h-[390px]'
+            } overflow-hidden cursor-ew-resize select-none touch-none focus-visible:outline-2 focus-visible:outline-offset-[-3px] focus-visible:outline-[var(--periwinkle)] flex items-center justify-center`}
             style={{ backgroundColor: 'var(--obsidian)' }}
           >
             {/* AFTER Layer (Full Retouched & Color Graded) */}
             <ResilientImage
               src={retouching.imageUrl}
               alt="Retouched and color-graded editorial portrait (After)"
-              className={`absolute inset-0 w-full h-full ${fitOriginal ? 'object-contain' : 'object-cover'}`}
+              className={
+                fitOriginal
+                  ? 'w-full h-auto block'
+                  : 'absolute inset-0 w-full h-full object-cover'
+              }
               fallbackTitle="Retouched Portrait (After)"
               fallbackAccent="#FFC966"
             />
@@ -169,7 +175,7 @@ function BeforeAfterSliderCard({
             {/* BEFORE Layer (Clipped to left side — either distinct Before image or ungraded raw fallback) */}
             <div
               aria-hidden="true"
-              className="absolute inset-0 overflow-hidden"
+              className="absolute inset-0 overflow-hidden flex items-center justify-center"
               style={{ clipPath: `inset(0 ${100 - splitPercent}% 0 0)` }}
             >
               <ResilientImage
