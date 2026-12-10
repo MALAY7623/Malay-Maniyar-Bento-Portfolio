@@ -28,6 +28,7 @@ export const DEFAULT_DESIGN_CATEGORIES: string[] = [
   'Posters & Campaigns',
   'Digital E-Books',
   'AI Visuals & Portraits',
+  'Editorial & retouch',
 ];
 
 export const DEFAULT_VISIBLE_SECTIONS: SiteConfig['visibleSections'] = [
@@ -281,6 +282,7 @@ export const DESIGN_CATEGORIES: DesignCategory[] = [
   'Posters & Campaigns',
   'Digital E-Books',
   'AI Visuals & Portraits',
+  'Editorial & retouch',
 ];
 
 export const DESIGN_PROJECTS: DesignProject[] = [
@@ -292,6 +294,7 @@ export const DESIGN_PROJECTS: DesignProject[] = [
     year: '2026',
     client: 'Aura Atelier',
     imageUrl: '/src/assets/images/design_brand_identity_1795169924996.jpg',
+    status: 'published',
     aspectClass: 'aspect-[4/3]',
     palette: [
       { name: 'Periwinkle Ink', hex: '#8A85E8' },
@@ -313,6 +316,7 @@ export const DESIGN_PROJECTS: DesignProject[] = [
     year: '2026',
     client: 'Design Week Showcase',
     imageUrl: '/src/assets/images/design_poster_campaign_1795169922751.jpg',
+    status: 'published',
     aspectClass: 'aspect-[3/4]',
     palette: [
       { name: 'Periwinkle', hex: '#8A85E8' },
@@ -334,6 +338,7 @@ export const DESIGN_PROJECTS: DesignProject[] = [
     year: '2025',
     client: 'Studio Monograph Press',
     imageUrl: '/src/assets/images/design_ebook_spread_1795169955636.jpg',
+    status: 'published',
     aspectClass: 'aspect-[4/3]',
     palette: [
       { name: 'Limestone', hex: '#DDD5C7' },
@@ -355,6 +360,7 @@ export const DESIGN_PROJECTS: DesignProject[] = [
     year: '2026',
     client: 'Editorial Lookbook',
     imageUrl: '/src/assets/images/retouch_editorial_portrait_1795169926979.jpg',
+    status: 'published',
     aspectClass: 'aspect-[4/3]',
     palette: [
       { name: 'Warm Amber Skin', hex: '#C68B59' },
@@ -376,6 +382,7 @@ export const DESIGN_PROJECTS: DesignProject[] = [
     year: '2026',
     client: 'Prism Studio',
     imageUrl: '/src/assets/images/showreel_hero_cover_1795169922241.jpg',
+    status: 'published',
     aspectClass: 'aspect-[16/10]',
     palette: [
       { name: 'Very Peri', hex: '#8A85E8' },
@@ -397,6 +404,7 @@ export const DESIGN_PROJECTS: DesignProject[] = [
     year: '2025',
     client: 'Aethel Botanicals',
     imageUrl: '/src/assets/images/ugc_product_unboxing_1795169920921.jpg',
+    status: 'published',
     aspectClass: 'aspect-[4/3]',
     palette: [
       { name: 'Amber Glass', hex: '#6E3F1C' },
@@ -409,6 +417,52 @@ export const DESIGN_PROJECTS: DesignProject[] = [
       'Strips away ornamental clutter in favor of honest apothecary typography, tactile uncoated labels, and natural-shadow photography ready for both print catalogs and UGC video hooks.',
     deliverables: 'Label System · Unboxing Insert Cards · Art Direction Guide',
     sortOrder: 5,
+  },
+  {
+    id: 'design-velvet-editorial-retouch',
+    title: 'Velvet Hour — Editorial Skin & Tone Retouch',
+    subtitle: 'Frequency-separated skin micro-texture, dodge & burn sculpting, and warm-amber split grading',
+    category: 'Editorial & retouch',
+    year: '2026',
+    client: 'Maison Lumière Editorial',
+    imageUrl: '/src/assets/images/retouch_editorial_portrait_1795169926979.jpg',
+    beforeImageUrl: '/src/assets/images/retouch_editorial_portrait_before.jpg',
+    status: 'published',
+    aspectClass: 'aspect-[4/3]',
+    palette: [
+      { name: 'Amber Keylight', hex: '#C68B59' },
+      { name: 'Editorial Charcoal', hex: '#1E2328' },
+      { name: 'Neutral Midtone', hex: '#7C6A5B' },
+      { name: 'Specular Cream', hex: '#EED9C4' },
+    ],
+    tools: ['Photoshop', 'Capture One', 'AI Studio'],
+    rationale:
+      'Transforms an ungraded flat studio capture into a publication-ready editorial portrait while preserving 100% of authentic pore structure, natural catchlights, and subtle tonal roll-off.',
+    deliverables: '16-Bit Master TIFF · Print CMYK Profile · Before/After Retouch Plates',
+    sortOrder: 6,
+  },
+  {
+    id: 'design-lumiere-beauty-grade',
+    title: 'Optic Caustics — Commercial Still-Life Retouch',
+    subtitle: 'Specular reflection cleanup, chromatic prism enhancement & precision color matching',
+    category: 'Editorial & retouch',
+    year: '2026',
+    client: 'Prism Optics Campaign',
+    imageUrl: '/src/assets/images/showreel_hero_cover_1795169922241.jpg',
+    beforeImageUrl: '/src/assets/images/retouch_lumiere_studio_before.jpg',
+    status: 'published',
+    aspectClass: 'aspect-[16/10]',
+    palette: [
+      { name: 'Periwinkle Refraction', hex: '#8A85E8' },
+      { name: 'Warm Caustic', hex: '#FFC966' },
+      { name: 'Graphite Bench', hex: '#3B3D42' },
+      { name: 'Deep Obsidian', hex: '#121214' },
+    ],
+    tools: ['Photoshop', 'AI Studio'],
+    rationale:
+      'Removes sensor dust and uneven studio bounce from the raw tabletop capture, then reconstructs crisp glass refraction edges and calibrated Pantone swatch fidelity.',
+    deliverables: 'Retouched Campaign Key Visuals · High-Res Print Crops · Color Grade LUT',
+    sortOrder: 7,
   },
 ];
 

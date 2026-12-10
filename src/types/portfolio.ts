@@ -120,6 +120,10 @@ export interface ColorSwatch {
   hex: string;
 }
 
+export const EDITORIAL_RETOUCH_CATEGORY = 'Editorial & retouch' as const;
+
+export type DesignProjectStatus = 'published' | 'draft';
+
 export type DesignAspectClass =
   | 'aspect-[4/3]'
   | 'aspect-[3/4]'
@@ -135,6 +139,8 @@ export interface DesignProject {
   client: string;
   imageUrl: string;
   beforeImageUrl?: string;
+  galleryImages?: string[];
+  status?: DesignProjectStatus;
   aspectClass: DesignAspectClass;
   columnSpan?: 'default' | 'wide';
   palette: ColorSwatch[];

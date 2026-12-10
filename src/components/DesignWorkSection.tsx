@@ -11,6 +11,8 @@ import type {
 import {
   clampComparisonPercent,
   filterDesignProjects,
+  hasCompleteBeforeAfterPair,
+  isEditorialRetouchCategory,
   stepComparisonPercent,
 } from '../utils/portfolioLogic';
 import { compressImageFileToDataUrl } from '../utils/cmsUtils';
@@ -37,12 +39,272 @@ interface DesignWorkSectionProps {
   onSelectCategory: (category: DesignCategory) => void;
   onSelectProject: (project: DesignProject) => void;
   isAdmin?: boolean;
-  onUpdateRetouchingImages?: (patch: { beforeImageUrl?: string; imageUrl?: string }) => Promise<void> | void;
+  onUpdateRetouchingImages?: (patch: {
+    beforeImageUrl?: string;
+    imageUrl?: string;
+  }) => Promise<void> | void;
 }
 
 /**
- * Interactive Before / After Photo Retouching & Color-Grading Comparison Card.
- * Supports uploading separate Before and After images at original resolution.
+ * Helper to determine if a beforeImageUrl is one of the built-in studio RAW plates
+ * that benefits from a flat camera-RAW tone profile, versus a custom uploaded before image.
+ */
+function isBuiltInRawSamplePlate(beforeUrl: string, afterUrl: string): boolean {
+  const trimmedBefore = beforeUrl.trim();
+  return (
+    trimmedBefore.endsWith('_before.jpg') ||
+    trimmedBefore === afterUrl.trim()
+  );
+}
+
+/**
+ * Exclusive Inline Before/After Comparison Card for projects inside the 'Editorial & retouch' category.
+ * Only rendered when the active category is 'Editorial & retouch' and the project has a complete
+ * original (Before) and retouched (After) image pair.
+ */
+function EditorialProjectComparisonCard({
+  project,
+  idx,
+  imageFitMode,
+  onSelectProject,
+}: {
+  project: DesignProject;
+  idx: number;
+  imageFitMode: 'original' | 'cover';
+  onSelectProject: (project: DesignProject) => void;
+}) {
+  const [splitPercent, setSplitPercent] = useState(50);
+  const [isDragging, setIsDragging] = useState(false);
+  const [isHovered, setIsHovered] = useState(false);
+  const sliderRef = useRef<HTMLDivElement>(null);
+
+  const beforeSrc = project.beforeImageUrl!;
+  const afterSrc = project.imageUrl;
+  const applyBuiltInRawLook = isBuiltInRawSamplePlate(beforeSrc, afterSrc);
+
+  const updateFromClientX = (clientX: number) => {
+    if (!sliderRef.current) return;
+    const rect = sliderRef.current.getBoundingClientRect();
+    if (rect.width <= 0) return;
+    const rawPercent = ((clientX - rect.left) / rect.width) * 100;
+    setSplitPercent(clampComparisonPercent(rawPercent));
+  };
+
+  const handlePointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
+    event.stopPropagation();
+    event.currentTarget.setPointerCapture(event.pointerId);
+    setIsDragging(true);
+    updateFromClientX(event.clientX);
+  };
+
+  const handlePointerMove = (event: React.PointerEvent<HTMLDivElement>) => {
+    if (!isDragging) return;
+    event.stopPropagation();
+    updateFromClientX(event.clientX);
+  };
+
+  const handlePointerUp = (event: React.PointerEvent<HTMLDivElement>) => {
+    event.stopPropagation();
+    setIsDragging(false);
+  };
+
+  const handleWheel = (event: React.WheelEvent<HTMLDivElement>) => {
+    if (Math.abs(event.deltaX) > Math.abs(event.deltaY) && Math.abs(event.deltaX) > 1.5) {
+      event.preventDefault();
+      setSplitPercent((prev) => clampComparisonPercent(prev + event.deltaX * 0.18));
+    }
+  };
+
+  const handleKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
+    if (event.key === 'ArrowLeft') {
+      event.preventDefault();
+      event.stopPropagation();
+      setSplitPercent((prev) => stepComparisonPercent(prev, -5));
+    } else if (event.key === 'ArrowRight') {
+      event.preventDefault();
+      event.stopPropagation();
+      setSplitPercent((prev) => stepComparisonPercent(prev, 5));
+    }
+  };
+
+  return (
+    <motion.div
+      key={project.id}
+      layout="position"
+      initial={{ opacity: 0, y: 20 }}
+      whileInView={{ opacity: 1, y: 0 }}
+      viewport={REVEAL_VIEWPORT}
+      transition={{
+        layout: SMOOTH_SPRING,
+        opacity: { duration: 0.55, delay: Math.min(idx * 0.05, 0.2), ease: EDITORIAL_EASE },
+        y: { duration: 0.55, delay: Math.min(idx * 0.05, 0.2), ease: EDITORIAL_EASE },
+      }}
+      data-testid={`editorial-comparison-card-${project.id}`}
+    >
+      <TiltBentoCard maxTilt={2.2}>
+        <article
+          onMouseEnter={() => setIsHovered(true)}
+          onMouseLeave={() => setIsHovered(false)}
+          className="group block w-full text-left rounded-[24px] border overflow-hidden shadow-[0_8px_24px_rgba(17,17,17,0.04)] hover:shadow-[0_14px_34px_rgba(17,17,17,0.1)] dark:shadow-[0_10px_28px_rgba(0,0,0,0.35)] dark:hover:shadow-[0_16px_40px_rgba(0,0,0,0.55)] transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] theme-surface"
+          style={{
+            backgroundColor: 'var(--surface-card)',
+            borderColor: 'var(--border-subtle)',
+          }}
+        >
+          {/* Interactive Aligned Before / After Comparison Layer */}
+          <div
+            ref={sliderRef}
+            role="slider"
+            tabIndex={0}
+            aria-label={`Before and after comparison slider for ${project.title}`}
+            aria-valuemin={5}
+            aria-valuemax={95}
+            aria-valuenow={splitPercent}
+            onPointerDown={handlePointerDown}
+            onPointerMove={handlePointerMove}
+            onPointerUp={handlePointerUp}
+            onPointerCancel={handlePointerUp}
+            onWheel={handleWheel}
+            onKeyDown={handleKeyDown}
+            data-cursor="drag"
+            data-cursor-label="Drag"
+            data-cursor-tone="apricot"
+            className={`relative w-full ${
+              imageFitMode === 'original' ? '' : project.aspectClass
+            } overflow-hidden cursor-ew-resize select-none touch-none focus-visible:outline-2 focus-visible:outline-offset-[-3px] focus-visible:outline-[var(--periwinkle)] flex items-center justify-center`}
+            style={{ backgroundColor: 'var(--obsidian)' }}
+          >
+            {/* AFTER (Retouched) Base Layer — Sets authentic image proportions without distortion */}
+            <ResilientImage
+              src={afterSrc}
+              alt={`${project.title} — Retouched (After)`}
+              className={
+                imageFitMode === 'original'
+                  ? 'w-full h-auto block select-none pointer-events-none'
+                  : 'w-full h-full object-contain select-none pointer-events-none'
+              }
+              fallbackTitle={`${project.title} (After)`}
+              fallbackAccent={project.palette[0]?.hex || '#FFC966'}
+              blurPlaceholder
+              placeholderColor={project.palette[0]?.hex || '#8A85E8'}
+            />
+
+            {/* BEFORE (Original) Precisely Aligned Overlay Layer — Supports different dimensions cleanly via object-contain */}
+            <div
+              aria-hidden="true"
+              className="absolute inset-0 overflow-hidden flex items-center justify-center pointer-events-none"
+              style={{ clipPath: `inset(0 ${100 - splitPercent}% 0 0)` }}
+            >
+              <ResilientImage
+                src={beforeSrc}
+                alt={`${project.title} — Original (Before)`}
+                className="w-full h-full object-contain select-none pointer-events-none"
+                style={
+                  applyBuiltInRawLook
+                    ? {
+                        filter:
+                          'saturate(0.35) contrast(0.83) brightness(0.94) hue-rotate(-6deg)',
+                      }
+                    : undefined
+                }
+                fallbackTitle={`${project.title} (Before)`}
+                fallbackAccent="#4A4A4E"
+              />
+            </div>
+
+            {/* Minimal Before and After Indicators */}
+            <div
+              aria-hidden="true"
+              className="absolute top-3.5 left-3.5 px-2.5 py-1 rounded-md bg-black/72 backdrop-blur-xs text-[11px] font-semibold text-white tracking-wide pointer-events-none z-20"
+            >
+              Before
+            </div>
+            <div
+              aria-hidden="true"
+              className="absolute top-3.5 right-3.5 px-2.5 py-1 rounded-md text-[11px] font-bold text-[#111111] tracking-wide pointer-events-none z-20"
+              style={{ backgroundColor: 'var(--apricot)' }}
+            >
+              After
+            </div>
+
+            {/* Draggable Vertical Divider with subtle interaction animation */}
+            <div
+              aria-hidden="true"
+              className="absolute top-0 bottom-0 w-[2px] bg-white shadow-[0_0_16px_rgba(0,0,0,0.68)] pointer-events-none z-20 transition-opacity duration-200"
+              style={{
+                left: `${splitPercent}%`,
+                transform: 'translateX(-50%)',
+              }}
+            >
+              <div
+                className={`absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-9 h-9 rounded-full bg-white text-[#111111] shadow-[0_6px_20px_rgba(0,0,0,0.38)] flex items-center justify-center transition-transform duration-200 ease-out ${
+                  isDragging ? 'scale-112 ring-4 ring-white/30' : isHovered ? 'scale-105' : 'scale-100'
+                }`}
+              >
+                <MoveHorizontal className="w-4 h-4" />
+              </div>
+            </div>
+          </div>
+
+          {/* Card Metadata Footer — Clicking opens full project details in lightbox */}
+          <button
+            type="button"
+            onClick={() => onSelectProject(project)}
+            data-cursor="action"
+            data-cursor-label="Inspect"
+            data-cursor-tone="neutral"
+            aria-label={`Inspect ${project.title} details`}
+            className="w-full text-left p-5 sm:p-6 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[var(--periwinkle)]"
+          >
+            <div
+              className="flex items-center justify-between gap-2 text-xs"
+              style={{ color: 'var(--ink-muted)' }}
+            >
+              <div className="flex items-center gap-2 min-w-0">
+                <span>{project.category}</span>
+                <span aria-hidden="true">·</span>
+                <span className="font-mono tabular-nums">{project.year}</span>
+                <span aria-hidden="true">·</span>
+                <span className="truncate">{project.client}</span>
+              </div>
+              <span
+                className="font-mono tabular-nums text-[11px] font-semibold shrink-0"
+                style={{ color: 'var(--periwinkle)' }}
+              >
+                {splitPercent}% / {100 - splitPercent}%
+              </span>
+            </div>
+
+            <div className="flex items-start justify-between gap-3 mt-1.5">
+              <div>
+                <h3
+                  className="text-lg sm:text-xl font-bold tracking-[-0.02em] leading-snug"
+                  style={{ color: 'var(--ink)' }}
+                >
+                  {project.title}
+                </h3>
+                <p
+                  className="text-sm mt-1 leading-relaxed"
+                  style={{ color: 'var(--ink-secondary)' }}
+                >
+                  {project.subtitle}
+                </p>
+              </div>
+              <CornerBracket
+                className="text-[var(--ink)]/55 group-hover:text-[var(--ink)] mt-1 shrink-0"
+                size={16}
+              />
+            </div>
+          </button>
+        </article>
+      </TiltBentoCard>
+    </motion.div>
+  );
+}
+
+/**
+ * Interactive Before / After Photo Retouching & Color-Grading Comparison Study Card.
+ * Rendered exclusively inside the 'Editorial & retouch' category.
  */
 function BeforeAfterSliderCard({
   retouching,
@@ -51,7 +313,10 @@ function BeforeAfterSliderCard({
 }: {
   retouching: RetouchingConfig;
   isAdmin?: boolean;
-  onUpdateRetouchingImages?: (patch: { beforeImageUrl?: string; imageUrl?: string }) => Promise<void> | void;
+  onUpdateRetouchingImages?: (patch: {
+    beforeImageUrl?: string;
+    imageUrl?: string;
+  }) => Promise<void> | void;
 }) {
   const [splitPercent, setSplitPercent] = useState(52);
   const [isDragging, setIsDragging] = useState(false);
@@ -172,7 +437,7 @@ function BeforeAfterSliderCard({
               fallbackAccent="#FFC966"
             />
 
-            {/* BEFORE Layer (Clipped to left side — either distinct Before image or ungraded raw fallback) */}
+            {/* BEFORE Layer (Clipped to left side) */}
             <div
               aria-hidden="true"
               className="absolute inset-0 overflow-hidden flex items-center justify-center"
@@ -183,7 +448,7 @@ function BeforeAfterSliderCard({
                 alt="Unretouched flat RAW portrait (Before)"
                 className={`w-full h-full ${fitOriginal ? 'object-contain' : 'object-cover'}`}
                 style={
-                  hasCustomBefore
+                  hasCustomBefore && !isBuiltInRawSamplePlate(beforeSrc, retouching.imageUrl)
                     ? undefined
                     : {
                         filter:
@@ -195,19 +460,19 @@ function BeforeAfterSliderCard({
               />
             </div>
 
-            {/* Crisp Before / After Scrim Labels */}
+            {/* Minimal Before / After Scrim Labels */}
             <div
               aria-hidden="true"
               className="absolute top-4 left-4 px-2.5 py-1 rounded-md bg-black/72 text-[11px] font-semibold text-white tracking-wide"
             >
-              {hasCustomBefore ? 'Before · Original' : 'Before · Raw Flat'}
+              Before
             </div>
             <div
               aria-hidden="true"
               className="absolute top-4 right-4 px-2.5 py-1 rounded-md text-[11px] font-bold text-[#111111] tracking-wide"
               style={{ backgroundColor: 'var(--apricot)' }}
             >
-              After · Retouched
+              After
             </div>
 
             {/* Vertical Split Divider & Tactile Handle */}
@@ -384,7 +649,7 @@ export function DesignWorkSection({
   const filterCategories = React.useMemo(() => {
     const base =
       Array.isArray(categories) && categories.length > 0
-        ? categories.filter((c) => c && c !== 'All Projects')
+        ? categories.filter((c) => c && c.toLowerCase() !== 'all projects')
         : DESIGN_CATEGORIES.filter((c) => c !== 'All Projects');
     return ['All Projects', ...base];
   }, [categories]);
@@ -392,6 +657,10 @@ export function DesignWorkSection({
   const effectiveCategory = filterCategories.includes(activeCategory)
     ? activeCategory
     : 'All Projects';
+
+  // Strict category separation: Before/After comparison experience is activated
+  // EXCLUSIVELY when the active filter tab is 'Editorial & retouch'.
+  const isEditorialCategoryActive = isEditorialRetouchCategory(effectiveCategory);
 
   const filteredProjects = filterDesignProjects(projects, effectiveCategory);
 
@@ -409,115 +678,117 @@ export function DesignWorkSection({
   const leftColumn = filteredProjects.filter((_, idx) => idx % 2 === 0);
   const rightColumn = filteredProjects.filter((_, idx) => idx % 2 === 1);
 
-  const renderProjectCard = (project: DesignProject, idx: number) => {
-    const hasBeforeAfter = Boolean(project.beforeImageUrl && project.beforeImageUrl.trim());
-    return (
-      <motion.div
-        key={project.id}
-        layout="position"
-        initial={{ opacity: 0, y: 20 }}
-        whileInView={{ opacity: 1, y: 0 }}
-        viewport={REVEAL_VIEWPORT}
-        transition={{
-          layout: SMOOTH_SPRING,
-          opacity: { duration: 0.55, delay: Math.min(idx * 0.05, 0.2), ease: EDITORIAL_EASE },
-          y: { duration: 0.55, delay: Math.min(idx * 0.05, 0.2), ease: EDITORIAL_EASE },
-        }}
-      >
-        <TiltBentoCard maxTilt={3.5}>
-          <button
-            type="button"
-            onClick={() => onSelectProject(project)}
-            data-cursor="action"
-            data-cursor-label={hasBeforeAfter ? 'Compare' : 'Inspect'}
-            data-cursor-tone="neutral"
-            aria-label={`Inspect ${project.title} in lightbox`}
-            className="group block w-full text-left rounded-[24px] border overflow-hidden shadow-[0_8px_24px_rgba(17,17,17,0.04)] hover:shadow-[0_14px_34px_rgba(17,17,17,0.1)] dark:shadow-[0_10px_28px_rgba(0,0,0,0.35)] dark:hover:shadow-[0_16px_40px_rgba(0,0,0,0.55)] transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--periwinkle)] theme-surface"
-            style={{
-              backgroundColor: 'var(--surface-card)',
-              borderColor: 'var(--border-subtle)',
-            }}
+  const renderStandardProjectCard = (project: DesignProject, idx: number) => (
+    <motion.div
+      key={project.id}
+      layout="position"
+      initial={{ opacity: 0, y: 20 }}
+      whileInView={{ opacity: 1, y: 0 }}
+      viewport={REVEAL_VIEWPORT}
+      transition={{
+        layout: SMOOTH_SPRING,
+        opacity: { duration: 0.55, delay: Math.min(idx * 0.05, 0.2), ease: EDITORIAL_EASE },
+        y: { duration: 0.55, delay: Math.min(idx * 0.05, 0.2), ease: EDITORIAL_EASE },
+      }}
+      data-testid={`standard-project-card-${project.id}`}
+    >
+      <TiltBentoCard maxTilt={3.5}>
+        <button
+          type="button"
+          onClick={() => onSelectProject(project)}
+          data-cursor="action"
+          data-cursor-label="Inspect"
+          data-cursor-tone="neutral"
+          aria-label={`Inspect ${project.title} in lightbox`}
+          className="group block w-full text-left rounded-[24px] border overflow-hidden shadow-[0_8px_24px_rgba(17,17,17,0.04)] hover:shadow-[0_14px_34px_rgba(17,17,17,0.1)] dark:shadow-[0_10px_28px_rgba(0,0,0,0.35)] dark:hover:shadow-[0_16px_40px_rgba(0,0,0,0.55)] transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--periwinkle)] theme-surface"
+          style={{
+            backgroundColor: 'var(--surface-card)',
+            borderColor: 'var(--border-subtle)',
+          }}
+        >
+          <div
+            className={`relative w-full ${
+              imageFitMode === 'original' ? '' : project.aspectClass
+            } overflow-hidden`}
+            style={{ backgroundColor: 'var(--surface-elevated)' }}
           >
+            <ResilientImage
+              src={project.imageUrl}
+              alt={`${project.title} — ${project.subtitle}`}
+              className={
+                imageFitMode === 'original'
+                  ? 'w-full h-auto block transition-transform duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:scale-[1.02]'
+                  : 'w-full h-full object-cover transition-transform duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:scale-[1.04]'
+              }
+              fallbackTitle={project.title}
+              fallbackAccent={project.palette[0]?.hex || '#8A85E8'}
+              blurPlaceholder
+              placeholderColor={project.palette[0]?.hex || '#8A85E8'}
+            />
             <div
-              className={`relative w-full ${
-                imageFitMode === 'original' ? '' : project.aspectClass
-              } overflow-hidden`}
-              style={{ backgroundColor: 'var(--surface-elevated)' }}
+              aria-hidden="true"
+              className="absolute top-3.5 right-3.5 w-8 h-8 rounded-full bg-white/92 dark:bg-[#121214]/92 text-[#111111] dark:text-white flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity duration-200 shadow-sm z-20"
             >
-              <ResilientImage
-                src={project.imageUrl}
-                alt={`${project.title} — ${project.subtitle}`}
-                className={
-                  imageFitMode === 'original'
-                    ? 'w-full h-auto block transition-transform duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:scale-[1.02]'
-                    : 'w-full h-full object-cover transition-transform duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:scale-[1.04]'
-                }
-                fallbackTitle={project.title}
-                fallbackAccent={project.palette[0]?.hex || '#8A85E8'}
-                blurPlaceholder
-                placeholderColor={project.palette[0]?.hex || '#8A85E8'}
-              />
-              {hasBeforeAfter && (
-                <div
-                  aria-hidden="true"
-                  className="absolute top-3.5 left-3.5 px-2.5 py-1 rounded-md bg-black/75 text-white text-[11px] font-semibold tracking-wide flex items-center gap-1.5 z-20"
+              <CornerBracket size={14} strokeWidth={2.2} />
+            </div>
+          </div>
+
+          <div className="p-5 sm:p-6">
+            {/* Unboxed clean inline metadata */}
+            <div
+              className="flex items-center gap-2 text-xs"
+              style={{ color: 'var(--ink-muted)' }}
+            >
+              <span>{project.category}</span>
+              <span aria-hidden="true">·</span>
+              <span className="font-mono tabular-nums">{project.year}</span>
+              <span aria-hidden="true">·</span>
+              <span className="truncate">{project.client}</span>
+            </div>
+
+            <div className="flex items-start justify-between gap-3 mt-1.5">
+              <div>
+                <h3
+                  className="text-lg sm:text-xl font-bold tracking-[-0.02em] leading-snug"
+                  style={{ color: 'var(--ink)' }}
                 >
-                  <MoveHorizontal className="w-3.5 h-3.5 text-[var(--apricot)]" />
-                  <span>Before / After</span>
-                </div>
-              )}
-              <div
-                aria-hidden="true"
-                className="absolute top-3.5 right-3.5 w-8 h-8 rounded-full bg-white/92 dark:bg-[#121214]/92 text-[#111111] dark:text-white flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity duration-200 shadow-sm z-20"
-              >
-                <CornerBracket size={14} strokeWidth={2.2} />
+                  {project.title}
+                </h3>
+                <p
+                  className="text-sm mt-1 leading-relaxed"
+                  style={{ color: 'var(--ink-secondary)' }}
+                >
+                  {project.subtitle}
+                </p>
               </div>
+              <CornerBracket
+                className="text-[var(--ink)]/55 group-hover:text-[var(--ink)] mt-1"
+                size={16}
+              />
             </div>
+          </div>
+        </button>
+      </TiltBentoCard>
+    </motion.div>
+  );
 
-            <div className="p-5 sm:p-6">
-              {/* Unboxed clean inline metadata */}
-              <div
-                className="flex items-center gap-2 text-xs"
-                style={{ color: 'var(--ink-muted)' }}
-              >
-                <span>{project.category}</span>
-                <span aria-hidden="true">·</span>
-                <span className="font-mono tabular-nums">{project.year}</span>
-                <span aria-hidden="true">·</span>
-                <span className="truncate">{project.client}</span>
-                {hasBeforeAfter && (
-                  <>
-                    <span aria-hidden="true">·</span>
-                    <span style={{ color: 'var(--periwinkle)' }}>Before &amp; After</span>
-                  </>
-                )}
-              </div>
-
-              <div className="flex items-start justify-between gap-3 mt-1.5">
-                <div>
-                  <h3
-                    className="text-lg sm:text-xl font-bold tracking-[-0.02em] leading-snug"
-                    style={{ color: 'var(--ink)' }}
-                  >
-                    {project.title}
-                  </h3>
-                  <p
-                    className="text-sm mt-1 leading-relaxed"
-                    style={{ color: 'var(--ink-secondary)' }}
-                  >
-                    {project.subtitle}
-                  </p>
-                </div>
-                <CornerBracket
-                  className="text-[var(--ink)]/55 group-hover:text-[var(--ink)] mt-1"
-                  size={16}
-                />
-              </div>
-            </div>
-          </button>
-        </TiltBentoCard>
-      </motion.div>
-    );
+  const renderProjectCard = (project: DesignProject, idx: number) => {
+    // Only activate the interactive Before/After comparison slider when 'Editorial & retouch'
+    // is the active category AND the project contains a complete original-and-edited image pair.
+    // If an Editorial project lacks a complete pair, or if 'All Projects' / another category is active,
+    // gracefully display using the standard gallery card presentation.
+    if (isEditorialCategoryActive && hasCompleteBeforeAfterPair(project)) {
+      return (
+        <EditorialProjectComparisonCard
+          key={project.id}
+          project={project}
+          idx={idx}
+          imageFitMode={imageFitMode}
+          onSelectProject={onSelectProject}
+        />
+      );
+    }
+    return renderStandardProjectCard(project, idx);
   };
 
   return (
@@ -530,9 +801,18 @@ export function DesignWorkSection({
     >
       <SectionParallaxTilt maxTilt={1.1} maxShift={4}>
         {/* Header + Interactive Category Filter Bar */}
-        <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-6 mb-8 sm:mb-10">
+        <motion.div
+          initial={{ opacity: 0, y: 18 }}
+          whileInView={{ opacity: 1, y: 0 }}
+          viewport={REVEAL_VIEWPORT}
+          transition={{ duration: 0.55, ease: EDITORIAL_EASE }}
+          className="flex flex-col lg:flex-row lg:items-end justify-between gap-6 mb-8 sm:mb-10"
+        >
           <div className="space-y-2 max-w-xl">
-            <p className="text-xs font-semibold tracking-[0.02em]" style={{ color: 'var(--periwinkle)' }}>
+            <p
+              className="text-xs font-semibold tracking-[0.02em]"
+              style={{ color: 'var(--periwinkle)' }}
+            >
               {sectionCopy.designEyebrow}
             </p>
             <h2
@@ -587,7 +867,7 @@ export function DesignWorkSection({
               );
             })}
           </div>
-        </div>
+        </motion.div>
 
         {/* Filter Result Count Line + Original Resolution / Framed Fit Switch */}
         <div
@@ -595,7 +875,8 @@ export function DesignWorkSection({
           style={{ color: 'var(--ink-muted)' }}
         >
           <span data-testid="design-work-count" className="font-mono tabular-nums">
-            Showing {filteredProjects.length} {filteredProjects.length === 1 ? 'project' : 'projects'} · {effectiveCategory}
+            Showing {filteredProjects.length}{' '}
+            {filteredProjects.length === 1 ? 'project' : 'projects'} · {effectiveCategory}
           </span>
 
           <div
@@ -669,14 +950,16 @@ export function DesignWorkSection({
           </div>
         )}
 
-        {/* Featured Interactive Before / After Retouching & Color Grading Card */}
-        <div className="mt-10 sm:mt-14">
-          <BeforeAfterSliderCard
-            retouching={retouching}
-            isAdmin={isAdmin}
-            onUpdateRetouchingImages={onUpdateRetouchingImages}
-          />
-        </div>
+        {/* Featured Interactive Retouching Study — Activated exclusively within 'Editorial & retouch' */}
+        {isEditorialCategoryActive && (
+          <div className="mt-10 sm:mt-14">
+            <BeforeAfterSliderCard
+              retouching={retouching}
+              isAdmin={isAdmin}
+              onUpdateRetouchingImages={onUpdateRetouchingImages}
+            />
+          </div>
+        )}
       </SectionParallaxTilt>
     </section>
   );

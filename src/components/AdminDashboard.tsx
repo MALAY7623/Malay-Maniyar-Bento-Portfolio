@@ -65,6 +65,11 @@ import {
   sanitizeDesignCategories,
   sanitizeVisibleSections,
 } from '../utils/cmsUtils';
+import {
+  hasCompleteBeforeAfterPair,
+  isEditorialRetouchCategory,
+  isProjectPublished,
+} from '../utils/portfolioLogic';
 import { normalizeImageUrl } from '../utils/imageUrl';
 
 type AdminTab =
@@ -169,6 +174,8 @@ const EMPTY_DESIGN_PROJECT: Omit<DesignProject, 'id'> = {
   client: '',
   imageUrl: '/src/assets/images/design_brand_identity_1795169924996.jpg',
   beforeImageUrl: '',
+  galleryImages: [],
+  status: 'published',
   aspectClass: 'aspect-[4/3]',
   palette: [
     { name: 'Primary', hex: '#8A85E8' },
@@ -428,6 +435,12 @@ export function AdminDashboard({
   // Design Editor State
   const [editingDesignId, setEditingDesignId] = useState<string | null>(null);
   const [designDraft, setDesignDraft] = useState<Omit<DesignProject, 'id'>>(EMPTY_DESIGN_PROJECT);
+  const [adminDesignCategoryFilter, setAdminDesignCategoryFilter] =
+    useState<string>('All Categories');
+  const [confirmDeleteDesignId, setConfirmDeleteDesignId] = useState<string | null>(null);
+  const [confirmRemoveCategory, setConfirmRemoveCategory] = useState<string | null>(null);
+  const [showDesignLivePreview, setShowDesignLivePreview] = useState<boolean>(false);
+  const [uploadingGalleryIdx, setUploadingGalleryIdx] = useState<number | 'new' | null>(null);
 
   // Capability Editor State
   const [editingCapId, setEditingCapId] = useState<string | null>(null);
@@ -876,26 +889,41 @@ export function AdminDashboard({
     }
   };
 
-  // --- Design Projects CRUD ---
-  const handleSaveDesign = async (e: React.FormEvent) => {
-    e.preventDefault();
+  // --- Design Projects CRUD & Management ---
+  const saveDesignWithStatus = async (statusOverride?: 'published' | 'draft') => {
     if (!designDraft.title.trim()) {
       notify('Please provide a project title.', true);
       return;
     }
+    const targetStatus = statusOverride ?? (designDraft.status === 'draft' ? 'draft' : 'published');
+    const isEditorial = isEditorialRetouchCategory(designDraft.category);
+
     setSaving(true);
     try {
       await saveDesignProject(
-        { ...designDraft, id: editingDesignId || undefined },
+        {
+          ...designDraft,
+          beforeImageUrl: isEditorial ? designDraft.beforeImageUrl || '' : '',
+          galleryImages: isEditorial ? [] : designDraft.galleryImages || [],
+          status: targetStatus,
+          id: editingDesignId || undefined,
+        },
         designDraft.sortOrder ?? designProjects.length,
       );
       setEditingDesignId(null);
+      setShowDesignLivePreview(false);
       setDesignDraft({
         ...EMPTY_DESIGN_PROJECT,
         category: activeCategories[0] || 'Brand Identity',
         sortOrder: designProjects.length,
       });
-      notify(editingDesignId ? 'Design project updated.' : 'New design project added.');
+      notify(
+        targetStatus === 'draft'
+          ? 'Project saved as Draft (hidden from public portfolio).'
+          : editingDesignId
+            ? 'Design project updated and published live.'
+            : 'New design project published live.',
+      );
     } catch (err) {
       notify(err instanceof Error ? err.message : 'Failed to save design project.', true);
     } finally {
@@ -903,10 +931,16 @@ export function AdminDashboard({
     }
   };
 
+  const handleSaveDesign = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await saveDesignWithStatus();
+  };
+
   const handleDeleteDesign = async (id: string) => {
     setSaving(true);
     try {
       await deleteDesignProject(id);
+      setConfirmDeleteDesignId(null);
       if (editingDesignId === id) {
         setEditingDesignId(null);
         setDesignDraft({
@@ -914,12 +948,99 @@ export function AdminDashboard({
           category: activeCategories[0] || 'Brand Identity',
         });
       }
-      notify('Design project deleted.');
+      notify('Design project removed from portfolio.');
     } catch (err) {
       notify(err instanceof Error ? err.message : 'Failed to delete project.', true);
     } finally {
       setSaving(false);
     }
+  };
+
+  const handleToggleDesignStatus = async (project: DesignProject) => {
+    const nextStatus: 'published' | 'draft' =
+      project.status === 'draft' ? 'published' : 'draft';
+    setSaving(true);
+    try {
+      await saveDesignProject(
+        { ...project, status: nextStatus },
+        project.sortOrder ?? 0,
+      );
+      notify(
+        nextStatus === 'published'
+          ? `"${project.title}" is now Published on the live portfolio.`
+          : `"${project.title}" moved to Drafts.`,
+      );
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Failed to update project status.', true);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleMoveDesignProject = async (index: number, direction: -1 | 1) => {
+    const targetIndex = index + direction;
+    if (targetIndex < 0 || targetIndex >= designProjects.length) return;
+    const current = designProjects[index];
+    const neighbor = designProjects[targetIndex];
+    setSaving(true);
+    try {
+      await saveDesignProject({ ...current, sortOrder: targetIndex }, targetIndex);
+      await saveDesignProject({ ...neighbor, sortOrder: index }, index);
+      notify('Portfolio project order updated live.');
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Failed to reorder projects.', true);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleUploadGalleryImage = async (
+    slot: number | 'new',
+    e: React.ChangeEvent<HTMLInputElement>,
+  ) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setUploadingGalleryIdx(slot);
+    try {
+      const dataUrl = await compressImageFileToDataUrl(file, 3840, 0.92);
+      setDesignDraft((prev) => {
+        const list = [...(prev.galleryImages || [])];
+        if (slot === 'new') {
+          if (list.length < 6) list.push(dataUrl);
+        } else if (slot >= 0 && slot < list.length) {
+          list[slot] = dataUrl;
+        }
+        return { ...prev, galleryImages: list };
+      });
+      notify(
+        slot === 'new'
+          ? 'Additional gallery image added to project.'
+          : `Gallery image #${slot + 1} replaced.`,
+      );
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Failed to upload gallery image.', true);
+    } finally {
+      setUploadingGalleryIdx(null);
+      e.target.value = '';
+    }
+  };
+
+  const handleMoveGalleryImage = (index: number, direction: -1 | 1) => {
+    setDesignDraft((prev) => {
+      const list = [...(prev.galleryImages || [])];
+      const targetIndex = index + direction;
+      if (targetIndex < 0 || targetIndex >= list.length) return prev;
+      const [moved] = list.splice(index, 1);
+      list.splice(targetIndex, 0, moved);
+      return { ...prev, galleryImages: list };
+    });
+  };
+
+  const handleRemoveGalleryImage = (index: number) => {
+    setDesignDraft((prev) => ({
+      ...prev,
+      galleryImages: (prev.galleryImages || []).filter((_, i) => i !== index),
+    }));
   };
 
   // --- Capabilities CRUD ---
@@ -2502,7 +2623,11 @@ export function AdminDashboard({
             {/* Ordered Category Pills / Cards */}
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
               {activeCategories.map((cat, idx) => {
-                const count = designProjects.filter((p) => p.category === cat).length;
+                const count = designProjects.filter(
+                  (p) => p.category.trim().toLowerCase() === cat.trim().toLowerCase(),
+                ).length;
+                const isEditorialCat = isEditorialRetouchCategory(cat);
+                const isConfirmingCatRemoval = confirmRemoveCategory === cat;
                 return (
                   <div
                     key={cat}
@@ -2513,7 +2638,14 @@ export function AdminDashboard({
                         0{idx + 1}
                       </span>
                       <div className="min-w-0">
-                        <p className="text-xs font-extrabold text-[#111111] truncate">{cat}</p>
+                        <div className="flex items-center gap-1.5">
+                          <p className="text-xs font-extrabold text-[#111111] truncate">{cat}</p>
+                          {isEditorialCat && (
+                            <span className="px-1.5 py-0.5 rounded bg-[#FFC966]/35 text-[#111111] font-mono text-[9px] font-bold shrink-0">
+                              Before/After
+                            </span>
+                          )}
+                        </div>
                         <p className="text-[10px] font-mono text-[#66666D]">
                           {count} {count === 1 ? 'project' : 'projects'}
                         </p>
@@ -2521,33 +2653,58 @@ export function AdminDashboard({
                     </div>
 
                     <div className="flex items-center gap-1 shrink-0">
-                      <button
-                        type="button"
-                        disabled={saving || idx === 0}
-                        onClick={() => handleMoveDesignCategory(idx, -1)}
-                        title="Move category earlier"
-                        className="p-1.5 rounded-lg bg-white border border-black/10 hover:bg-[#111111] hover:text-white disabled:opacity-35 cursor-pointer"
-                      >
-                        <ArrowUp className="w-3.5 h-3.5" />
-                      </button>
-                      <button
-                        type="button"
-                        disabled={saving || idx === activeCategories.length - 1}
-                        onClick={() => handleMoveDesignCategory(idx, 1)}
-                        title="Move category later"
-                        className="p-1.5 rounded-lg bg-white border border-black/10 hover:bg-[#111111] hover:text-white disabled:opacity-35 cursor-pointer"
-                      >
-                        <ArrowDown className="w-3.5 h-3.5" />
-                      </button>
-                      <button
-                        type="button"
-                        disabled={saving || activeCategories.length <= 1}
-                        onClick={() => handleRemoveDesignCategory(cat)}
-                        title={`Remove ${cat}`}
-                        className="p-1.5 rounded-lg bg-white border border-black/10 text-[#C52929] hover:bg-[#C52929] hover:text-white disabled:opacity-35 cursor-pointer"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
+                      {isConfirmingCatRemoval ? (
+                        <div className="flex items-center gap-1">
+                          <button
+                            type="button"
+                            disabled={saving}
+                            onClick={() => {
+                              setConfirmRemoveCategory(null);
+                              void handleRemoveDesignCategory(cat);
+                            }}
+                            className="px-2 py-1 rounded-lg bg-[#C52929] text-white text-[10px] font-bold cursor-pointer"
+                          >
+                            Confirm
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setConfirmRemoveCategory(null)}
+                            className="px-2 py-1 rounded-lg bg-white border border-black/15 text-[#111111] text-[10px] font-bold cursor-pointer"
+                          >
+                            Cancel
+                          </button>
+                        </div>
+                      ) : (
+                        <>
+                          <button
+                            type="button"
+                            disabled={saving || idx === 0}
+                            onClick={() => handleMoveDesignCategory(idx, -1)}
+                            title="Move category earlier"
+                            className="p-1.5 rounded-lg bg-white border border-black/10 hover:bg-[#111111] hover:text-white disabled:opacity-35 cursor-pointer"
+                          >
+                            <ArrowUp className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            disabled={saving || idx === activeCategories.length - 1}
+                            onClick={() => handleMoveDesignCategory(idx, 1)}
+                            title="Move category later"
+                            className="p-1.5 rounded-lg bg-white border border-black/10 hover:bg-[#111111] hover:text-white disabled:opacity-35 cursor-pointer"
+                          >
+                            <ArrowDown className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            disabled={saving || activeCategories.length <= 1}
+                            onClick={() => setConfirmRemoveCategory(cat)}
+                            title={`Remove ${cat}`}
+                            className="p-1.5 rounded-lg bg-white border border-black/10 text-[#C52929] hover:bg-[#C52929] hover:text-white disabled:opacity-35 cursor-pointer"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </>
+                      )}
                     </div>
                   </div>
                 );
@@ -2564,14 +2721,14 @@ export function AdminDashboard({
               <div className="flex flex-wrap items-center justify-between gap-2.5">
                 <div>
                   <h2 className="text-lg font-extrabold text-[#111111]">
-                    {editingDesignId ? 'Edit Design Project' : 'Add New Design Project'}
+                    {editingDesignId ? 'Edit Portfolio Project' : 'Add New Portfolio Project'}
                   </h2>
                   <p className="text-[11px] text-[#55555B]">
-                    Upload artwork or click AI Auto-Fill to automatically generate editable project
-                    details &amp; color swatches.
+                    Manage project details, categories, images, and visibility status. Select
+                    “Editorial &amp; retouch” to configure Before &amp; After comparison image pairs.
                   </p>
                 </div>
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                   <button
                     type="button"
                     disabled={aiLoadingKind === 'design'}
@@ -2587,11 +2744,20 @@ export function AdminDashboard({
                       {aiLoadingKind === 'design' ? 'AI Analyzing...' : 'AI Auto-Fill Details'}
                     </span>
                   </button>
+                  <button
+                    type="button"
+                    onClick={() => setShowDesignLivePreview((prev) => !prev)}
+                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#ECECEE] hover:bg-[#111111] hover:text-white text-xs font-bold text-[#111111] cursor-pointer"
+                  >
+                    <Eye className="w-3.5 h-3.5" />
+                    <span>{showDesignLivePreview ? 'Hide Preview' : 'Preview Card'}</span>
+                  </button>
                   {editingDesignId && (
                     <button
                       type="button"
                       onClick={() => {
                         setEditingDesignId(null);
+                        setShowDesignLivePreview(false);
                         setDesignDraft({
                           ...EMPTY_DESIGN_PROJECT,
                           category: activeCategories[0] || 'Brand Identity',
@@ -2619,37 +2785,43 @@ export function AdminDashboard({
                 </label>
               </div>
 
-              <div className="rounded-2xl bg-[#F7F7F8] border border-black/10 p-4 space-y-4">
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  <ImageField
-                    label="After / Final Artwork Image (Original Resolution — triggers AI Auto-Fill)"
-                    value={designDraft.imageUrl}
-                    onChange={(url) => setDesignDraft((p) => ({ ...p, imageUrl: url }))}
-                    onImageUploaded={(dataUrl) => {
-                      if (autoFillOnUpload) {
-                        void handleAiAutoFill('design', dataUrl);
-                      }
-                    }}
-                    onNotify={notify}
-                  />
-                  <ImageField
-                    label="Before Image (Optional — enables Before & After Comparison Slider)"
-                    value={designDraft.beforeImageUrl || ''}
-                    onChange={(url) => setDesignDraft((p) => ({ ...p, beforeImageUrl: url }))}
-                    onNotify={notify}
-                    allowClear
-                  />
-                </div>
-                {designDraft.beforeImageUrl && (
-                  <AdminBeforeAfterPreview
-                    afterSrc={designDraft.imageUrl}
-                    beforeSrc={designDraft.beforeImageUrl}
-                    title={designDraft.title || 'Project Preview'}
-                  />
-                )}
-              </div>
-
+              {/* Primary Metadata Row: Category, Status, Title, Client */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                <div>
+                  <label className="block text-xs font-bold mb-1">Category *</label>
+                  <select
+                    value={designDraft.category}
+                    onChange={(e) =>
+                      setDesignDraft((p) => ({
+                        ...p,
+                        category: e.target.value,
+                      }))
+                    }
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-[#F7F7F8] border border-black/10 text-xs font-semibold text-[#111111]"
+                  >
+                    {categorySelectOptions.map((cat) => (
+                      <option key={cat} value={cat}>
+                        {cat}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-bold mb-1">Public Visibility Status</label>
+                  <select
+                    value={designDraft.status === 'draft' ? 'draft' : 'published'}
+                    onChange={(e) =>
+                      setDesignDraft((p) => ({
+                        ...p,
+                        status: e.target.value === 'draft' ? 'draft' : 'published',
+                      }))
+                    }
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-[#F7F7F8] border border-black/10 text-xs font-semibold text-[#111111]"
+                  >
+                    <option value="published">Published (Visible on Live Portfolio)</option>
+                    <option value="draft">Draft (Saved Privately — Hidden from Public)</option>
+                  </select>
+                </div>
                 <div>
                   <label className="block text-xs font-bold mb-1">Project Title *</label>
                   <input
@@ -2657,6 +2829,7 @@ export function AdminDashboard({
                     required
                     value={designDraft.title}
                     onChange={(e) => setDesignDraft((p) => ({ ...p, title: e.target.value }))}
+                    placeholder="e.g. Velvet Hour — Editorial Skin & Tone Retouch"
                     className="w-full px-3.5 py-2.5 rounded-xl bg-[#F7F7F8] border border-black/10 text-xs"
                   />
                 </div>
@@ -2666,58 +2839,193 @@ export function AdminDashboard({
                     type="text"
                     value={designDraft.client}
                     onChange={(e) => setDesignDraft((p) => ({ ...p, client: e.target.value }))}
+                    placeholder="e.g. Maison Lumière Editorial"
                     className="w-full px-3.5 py-2.5 rounded-xl bg-[#F7F7F8] border border-black/10 text-xs"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-bold mb-1">Category</label>
+                  <label className="block text-xs font-bold mb-1">Year</label>
+                  <input
+                    type="text"
+                    value={designDraft.year}
+                    onChange={(e) => setDesignDraft((p) => ({ ...p, year: e.target.value }))}
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-[#F7F7F8] border border-black/10 text-xs"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold mb-1">Frame Ratio</label>
                   <select
-                    value={designDraft.category}
+                    value={designDraft.aspectClass}
                     onChange={(e) =>
                       setDesignDraft((p) => ({
                         ...p,
-                        category: e.target.value,
+                        aspectClass: e.target.value as DesignAspectClass,
                       }))
                     }
                     className="w-full px-3.5 py-2.5 rounded-xl bg-[#F7F7F8] border border-black/10 text-xs"
                   >
-                    {categorySelectOptions.map((cat) => (
-                      <option key={cat} value={cat}>
-                        {cat}
-                      </option>
-                    ))}
+                    <option value="aspect-[4/3]">4:3 Landscape</option>
+                    <option value="aspect-[3/4]">3:4 Poster</option>
+                    <option value="aspect-[16/10]">16:10 Wide</option>
+                    <option value="aspect-square">1:1 Square</option>
                   </select>
                 </div>
-                <div className="grid grid-cols-2 gap-2">
-                  <div>
-                    <label className="block text-xs font-bold mb-1">Year</label>
-                    <input
-                      type="text"
-                      value={designDraft.year}
-                      onChange={(e) => setDesignDraft((p) => ({ ...p, year: e.target.value }))}
-                      className="w-full px-3 py-2.5 rounded-xl bg-[#F7F7F8] border border-black/10 text-xs"
+              </div>
+
+              {/* Category-Specific Image Management:
+                  - Editorial & retouch: Exclusive Original (Before) & Retouched (After) Image Pair + Live Comparison Slider Preview
+                  - All other categories: Standard Primary Image + Multi-Image Gallery Manager (Upload, Replace, Remove, Reorder) */}
+              {isEditorialRetouchCategory(designDraft.category) ? (
+                <div className="rounded-2xl bg-[#F7F7F8] border border-[#8A85E8]/35 p-4 space-y-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <p className="text-xs font-extrabold text-[#111111]">
+                        Editorial &amp; Retouch — Before &amp; After Image Pair
+                      </p>
+                      <p className="text-[11px] text-[#55555B]">
+                        Upload or replace both the Original (Before) and Retouched (After) images.
+                        The interactive comparison slider activates automatically when both are set.
+                      </p>
+                    </div>
+                    <span className="px-2.5 py-1 rounded-lg bg-[#111111] text-white font-mono text-[10px] font-bold">
+                      {hasCompleteBeforeAfterPair(designDraft)
+                        ? 'Complete Pair Ready'
+                        : 'Single Image Fallback'}
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <ImageField
+                      label="Original (Before) Image — Unretouched Capture"
+                      value={designDraft.beforeImageUrl || ''}
+                      onChange={(url) => setDesignDraft((p) => ({ ...p, beforeImageUrl: url }))}
+                      onNotify={notify}
+                      allowClear
+                    />
+                    <ImageField
+                      label="Retouched (After) Image — Final Enhanced Output *"
+                      value={designDraft.imageUrl}
+                      onChange={(url) => setDesignDraft((p) => ({ ...p, imageUrl: url }))}
+                      onImageUploaded={(dataUrl) => {
+                        if (autoFillOnUpload) {
+                          void handleAiAutoFill('design', dataUrl);
+                        }
+                      }}
+                      onNotify={notify}
                     />
                   </div>
-                  <div>
-                    <label className="block text-xs font-bold mb-1">Frame Ratio</label>
-                    <select
-                      value={designDraft.aspectClass}
-                      onChange={(e) =>
-                        setDesignDraft((p) => ({
-                          ...p,
-                          aspectClass: e.target.value as DesignAspectClass,
-                        }))
+
+                  <AdminBeforeAfterPreview
+                    afterSrc={designDraft.imageUrl}
+                    beforeSrc={designDraft.beforeImageUrl}
+                    title={designDraft.title || 'Editorial Retouch Preview'}
+                  />
+                </div>
+              ) : (
+                <div className="rounded-2xl bg-[#F7F7F8] border border-black/10 p-4 space-y-4">
+                  <ImageField
+                    label="Primary Project Image (Original Resolution — triggers AI Auto-Fill) *"
+                    value={designDraft.imageUrl}
+                    onChange={(url) => setDesignDraft((p) => ({ ...p, imageUrl: url }))}
+                    onImageUploaded={(dataUrl) => {
+                      if (autoFillOnUpload) {
+                        void handleAiAutoFill('design', dataUrl);
                       }
-                      className="w-full px-2.5 py-2.5 rounded-xl bg-[#F7F7F8] border border-black/10 text-xs"
-                    >
-                      <option value="aspect-[4/3]">4:3 Landscape</option>
-                      <option value="aspect-[3/4]">3:4 Poster</option>
-                      <option value="aspect-[16/10]">16:10 Wide</option>
-                      <option value="aspect-square">1:1 Square</option>
-                    </select>
+                    }}
+                    onNotify={notify}
+                  />
+
+                  {/* Additional Project Gallery Images (Upload, Replace, Remove & Reorder) */}
+                  <div className="pt-3 border-t border-black/10 space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <p className="text-xs font-bold text-[#111111]">
+                          Additional Gallery Images ({(designDraft.galleryImages || []).length}/6)
+                        </p>
+                        <p className="text-[11px] text-[#66666D]">
+                          Upload, replace, remove, or reorder supporting project plates for the
+                          detail lightbox.
+                        </p>
+                      </div>
+                      {(designDraft.galleryImages || []).length < 6 && (
+                        <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white border border-black/12 hover:bg-[#111111] hover:text-white text-xs font-bold text-[#111111] cursor-pointer">
+                          <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+                          <span>
+                            {uploadingGalleryIdx === 'new' ? 'Uploading...' : 'Add Gallery Image'}
+                          </span>
+                          <input
+                            type="file"
+                            accept="image/*"
+                            onChange={(e) => handleUploadGalleryImage('new', e)}
+                            className="sr-only"
+                          />
+                        </label>
+                      )}
+                    </div>
+
+                    {(designDraft.galleryImages || []).length > 0 && (
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                        {(designDraft.galleryImages || []).map((imgUrl, idx) => (
+                          <div
+                            key={`${idx}-${imgUrl.slice(0, 28)}`}
+                            className="rounded-xl bg-white border border-black/10 p-2.5 flex items-center justify-between gap-2.5"
+                          >
+                            <div className="flex items-center gap-2.5 min-w-0">
+                              <img
+                                src={imgUrl}
+                                alt={`Gallery image ${idx + 1}`}
+                                className="w-12 h-10 rounded-lg object-cover bg-[#121214] shrink-0"
+                              />
+                              <div className="min-w-0">
+                                <p className="text-xs font-bold text-[#111111]">
+                                  Plate #{idx + 1}
+                                </p>
+                                <label className="text-[11px] font-semibold text-[#5E58CE] hover:underline cursor-pointer">
+                                  {uploadingGalleryIdx === idx ? 'Replacing...' : 'Replace Image'}
+                                  <input
+                                    type="file"
+                                    accept="image/*"
+                                    onChange={(e) => handleUploadGalleryImage(idx, e)}
+                                    className="sr-only"
+                                  />
+                                </label>
+                              </div>
+                            </div>
+                            <div className="flex items-center gap-1 shrink-0">
+                              <button
+                                type="button"
+                                disabled={idx === 0}
+                                onClick={() => handleMoveGalleryImage(idx, -1)}
+                                title="Move image earlier"
+                                className="p-1.5 rounded-lg bg-[#F7F7F8] border border-black/10 hover:bg-[#111111] hover:text-white disabled:opacity-35 cursor-pointer"
+                              >
+                                <ArrowUp className="w-3 h-3" />
+                              </button>
+                              <button
+                                type="button"
+                                disabled={idx === (designDraft.galleryImages || []).length - 1}
+                                onClick={() => handleMoveGalleryImage(idx, 1)}
+                                title="Move image later"
+                                className="p-1.5 rounded-lg bg-[#F7F7F8] border border-black/10 hover:bg-[#111111] hover:text-white disabled:opacity-35 cursor-pointer"
+                              >
+                                <ArrowDown className="w-3 h-3" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleRemoveGalleryImage(idx)}
+                                title="Remove image"
+                                className="p-1.5 rounded-lg bg-[#FFF2F2] text-[#C52929] hover:bg-[#C52929] hover:text-white cursor-pointer"
+                              >
+                                <Trash2 className="w-3 h-3" />
+                              </button>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
                   </div>
                 </div>
-              </div>
+              )}
 
               <div>
                 <label className="block text-xs font-bold mb-1">Subtitle</label>
@@ -2725,6 +3033,7 @@ export function AdminDashboard({
                   type="text"
                   value={designDraft.subtitle}
                   onChange={(e) => setDesignDraft((p) => ({ ...p, subtitle: e.target.value }))}
+                  placeholder="Concise one-line summary of the creative execution"
                   className="w-full px-3.5 py-2.5 rounded-xl bg-[#F7F7F8] border border-black/10 text-xs"
                 />
               </div>
@@ -2842,68 +3151,252 @@ export function AdminDashboard({
                 </div>
               </div>
 
-              <button
-                type="submit"
-                disabled={saving}
-                className="inline-flex items-center gap-2 px-5 py-3 rounded-xl bg-[#111111] hover:bg-[#2a2a2f] text-white text-xs font-bold cursor-pointer"
-              >
-                <Save className="w-3.5 h-3.5" aria-hidden="true" />
-                <span>{editingDesignId ? 'Update Design Project' : 'Add Design Project'}</span>
-              </button>
-            </form>
-
-            <div className="lg:col-span-5 rounded-[26px] bg-white border border-black/[0.06] p-5 sm:p-7 space-y-3">
-              <h3 className="text-base font-extrabold text-[#111111]">
-                Current Design Projects ({designProjects.length})
-              </h3>
-              {designProjects.map((project) => (
-                <div
-                  key={project.id}
-                  className="rounded-2xl bg-[#F7F7F8] border border-black/[0.07] p-3.5 flex items-center justify-between gap-3"
-                >
-                  <div className="flex items-center gap-3 min-w-0">
-                    <img
-                      src={project.imageUrl}
-                      alt={project.title}
-                      className="w-14 h-12 rounded-lg object-contain shrink-0 bg-[#121214]"
-                    />
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-1.5">
-                        <p className="text-xs font-bold text-[#111111] truncate">{project.title}</p>
-                        {project.beforeImageUrl && (
-                          <span className="px-1.5 py-0.5 rounded bg-[#8A85E8]/15 text-[#5E58CE] font-mono text-[9px] font-bold shrink-0">
-                            Before/After
-                          </span>
-                        )}
+              {/* Live Card Preview Panel Before Publishing */}
+              {showDesignLivePreview && (
+                <div className="rounded-2xl bg-[#F7F7F8] border border-black/12 p-4 space-y-3">
+                  <div className="flex items-center justify-between">
+                    <p className="text-xs font-extrabold text-[#111111]">
+                      Live Portfolio Card Preview ({designDraft.category})
+                    </p>
+                    <span className="text-[11px] font-mono text-[#5E58CE]">
+                      {designDraft.status === 'draft' ? 'Draft Preview' : 'Public Card Preview'}
+                    </span>
+                  </div>
+                  <div className="rounded-[20px] bg-white border border-black/10 overflow-hidden shadow-xs max-w-md">
+                    {isEditorialRetouchCategory(designDraft.category) &&
+                    hasCompleteBeforeAfterPair(designDraft) ? (
+                      <AdminBeforeAfterPreview
+                        afterSrc={designDraft.imageUrl}
+                        beforeSrc={designDraft.beforeImageUrl}
+                        title={designDraft.title || 'Untitled Project'}
+                      />
+                    ) : (
+                      <div className="bg-[#121214]">
+                        <ResilientImage
+                          src={designDraft.imageUrl}
+                          alt={designDraft.title || 'Preview'}
+                          className="w-full h-auto max-h-56 object-contain block"
+                          fallbackTitle={designDraft.title || 'Preview'}
+                        />
                       </div>
-                      <p className="text-[11px] text-[#66666D] truncate">
-                        {project.category} · {project.year}
+                    )}
+                    <div className="p-4">
+                      <p className="text-[11px] text-[#66666D]">
+                        {designDraft.category} · {designDraft.year} ·{' '}
+                        {designDraft.client || 'Client'}
                       </p>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setEditingDesignId(project.id);
-                          setDesignDraft({
-                            ...project,
-                            beforeImageUrl: project.beforeImageUrl || '',
-                          });
-                        }}
-                        className="text-[11px] font-bold text-[#5E58CE] hover:underline mt-0.5 cursor-pointer"
-                      >
-                        Edit
-                      </button>
+                      <h4 className="text-base font-bold text-[#111111] mt-1">
+                        {designDraft.title || 'Untitled Project'}
+                      </h4>
+                      <p className="text-xs text-[#55555B] mt-0.5">
+                        {designDraft.subtitle || 'Project subtitle preview'}
+                      </p>
                     </div>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => handleDeleteDesign(project.id)}
-                    aria-label={`Delete ${project.title}`}
-                    className="p-2 rounded-lg bg-white border border-black/10 text-[#C52929] hover:bg-[#C52929] hover:text-white cursor-pointer shrink-0"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                  </button>
                 </div>
-              ))}
+              )}
+
+              {/* Save as Draft or Publish Actions */}
+              <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
+                <button
+                  type="button"
+                  disabled={saving}
+                  onClick={() => void saveDesignWithStatus('draft')}
+                  className="inline-flex items-center gap-2 px-4 py-3 rounded-xl bg-[#ECECEE] hover:bg-[#DCDCE0] text-[#111111] text-xs font-bold cursor-pointer"
+                >
+                  <EyeOff className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>Save as Draft</span>
+                </button>
+
+                <button
+                  type="submit"
+                  disabled={saving}
+                  className="inline-flex items-center gap-2 px-5 py-3 rounded-xl bg-[#111111] hover:bg-[#2a2a2f] text-white text-xs font-bold cursor-pointer"
+                >
+                  <Save className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>
+                    {editingDesignId
+                      ? designDraft.status === 'draft'
+                        ? 'Update Draft Project'
+                        : 'Update & Publish Project'
+                      : designDraft.status === 'draft'
+                        ? 'Create Draft Project'
+                        : 'Publish New Project'}
+                  </span>
+                </button>
+              </div>
+            </form>
+
+            {/* Right Column: Current Design Projects List with Category Filter, Reordering, Status Toggle & Inline Delete Confirmation */}
+            <div className="lg:col-span-5 rounded-[26px] bg-white border border-black/[0.06] p-5 sm:p-7 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h3 className="text-base font-extrabold text-[#111111]">
+                    Portfolio Projects ({designProjects.length})
+                  </h3>
+                  <p className="text-[11px] text-[#66666D]">
+                    {designProjects.filter((p) => isProjectPublished(p)).length} Published ·{' '}
+                    {designProjects.filter((p) => !isProjectPublished(p)).length} Drafts
+                  </p>
+                </div>
+
+                <select
+                  value={adminDesignCategoryFilter}
+                  onChange={(e) => setAdminDesignCategoryFilter(e.target.value)}
+                  aria-label="Filter admin projects by category"
+                  className="px-3 py-1.5 rounded-xl bg-[#F7F7F8] border border-black/10 text-xs font-semibold text-[#111111]"
+                >
+                  <option value="All Categories">All Categories</option>
+                  {activeCategories.map((cat) => (
+                    <option key={cat} value={cat}>
+                      {cat}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="space-y-3">
+                {designProjects
+                  .map((project, globalIdx) => ({ project, globalIdx }))
+                  .filter(
+                    ({ project }) =>
+                      adminDesignCategoryFilter === 'All Categories' ||
+                      project.category.trim().toLowerCase() ===
+                        adminDesignCategoryFilter.trim().toLowerCase(),
+                  )
+                  .map(({ project, globalIdx }) => {
+                    const isPublished = isProjectPublished(project);
+                    const isEditorial = isEditorialRetouchCategory(project.category);
+                    const hasPair = hasCompleteBeforeAfterPair(project);
+                    const isConfirmingDelete = confirmDeleteDesignId === project.id;
+
+                    return (
+                      <div
+                        key={project.id}
+                        className="rounded-2xl bg-[#F7F7F8] border border-black/[0.07] p-3.5 space-y-2.5"
+                      >
+                        <div className="flex items-start justify-between gap-3">
+                          <div className="flex items-center gap-3 min-w-0">
+                            <img
+                              src={project.imageUrl}
+                              alt={project.title}
+                              className="w-14 h-12 rounded-lg object-contain shrink-0 bg-[#121214]"
+                            />
+                            <div className="min-w-0">
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <p className="text-xs font-bold text-[#111111] truncate">
+                                  {project.title}
+                                </p>
+                                <span
+                                  className={`px-1.5 py-0.5 rounded font-mono text-[9px] font-bold shrink-0 ${
+                                    isPublished
+                                      ? 'bg-[#1D7A46]/15 text-[#1D7A46]'
+                                      : 'bg-[#D97706]/18 text-[#B45309]'
+                                  }`}
+                                >
+                                  {isPublished ? 'Published' : 'Draft'}
+                                </span>
+                                {isEditorial && hasPair && (
+                                  <span className="px-1.5 py-0.5 rounded bg-[#8A85E8]/15 text-[#5E58CE] font-mono text-[9px] font-bold shrink-0">
+                                    Before/After Pair
+                                  </span>
+                                )}
+                              </div>
+                              <p className="text-[11px] text-[#66666D] truncate mt-0.5">
+                                {project.category} · {project.year}
+                                {project.client ? ` · ${project.client}` : ''}
+                              </p>
+                            </div>
+                          </div>
+
+                          {/* Reorder Up / Down Buttons */}
+                          <div className="flex items-center gap-1 shrink-0">
+                            <button
+                              type="button"
+                              disabled={saving || globalIdx === 0}
+                              onClick={() => handleMoveDesignProject(globalIdx, -1)}
+                              title="Move project earlier"
+                              className="p-1.5 rounded-lg bg-white border border-black/10 hover:bg-[#111111] hover:text-white disabled:opacity-35 cursor-pointer"
+                            >
+                              <ArrowUp className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              disabled={saving || globalIdx === designProjects.length - 1}
+                              onClick={() => handleMoveDesignProject(globalIdx, 1)}
+                              title="Move project later"
+                              className="p-1.5 rounded-lg bg-white border border-black/10 hover:bg-[#111111] hover:text-white disabled:opacity-35 cursor-pointer"
+                            >
+                              <ArrowDown className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        </div>
+
+                        {/* Action Bar: Edit, Publish/Draft Toggle, Delete with Confirmation */}
+                        <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-black/[0.06]">
+                          <div className="flex items-center gap-3">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setEditingDesignId(project.id);
+                                setDesignDraft({
+                                  ...project,
+                                  beforeImageUrl: project.beforeImageUrl || '',
+                                  galleryImages: project.galleryImages || [],
+                                  status: project.status === 'draft' ? 'draft' : 'published',
+                                });
+                              }}
+                              className="text-[11px] font-bold text-[#5E58CE] hover:underline cursor-pointer"
+                            >
+                              Edit Project
+                            </button>
+                            <button
+                              type="button"
+                              disabled={saving}
+                              onClick={() => handleToggleDesignStatus(project)}
+                              className="text-[11px] font-bold text-[#111111] hover:underline cursor-pointer"
+                            >
+                              {isPublished ? 'Move to Draft' : 'Publish Now'}
+                            </button>
+                          </div>
+
+                          {isConfirmingDelete ? (
+                            <div className="flex items-center gap-1.5">
+                              <span className="text-[10px] font-bold text-[#C52929]">
+                                Delete project?
+                              </span>
+                              <button
+                                type="button"
+                                disabled={saving}
+                                onClick={() => handleDeleteDesign(project.id)}
+                                className="px-2.5 py-1 rounded-lg bg-[#C52929] text-white text-[10px] font-bold cursor-pointer"
+                              >
+                                Confirm
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setConfirmDeleteDesignId(null)}
+                                className="px-2.5 py-1 rounded-lg bg-white border border-black/15 text-[#111111] text-[10px] font-bold cursor-pointer"
+                              >
+                                Cancel
+                              </button>
+                            </div>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDeleteDesignId(project.id)}
+                              aria-label={`Delete ${project.title}`}
+                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white border border-black/10 text-[11px] font-semibold text-[#C52929] hover:bg-[#C52929] hover:text-white cursor-pointer"
+                            >
+                              <Trash2 className="w-3 h-3" />
+                              <span>Remove</span>
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+              </div>
             </div>
           </div>
         </div>

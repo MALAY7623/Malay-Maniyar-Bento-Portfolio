@@ -27,6 +27,6 @@ export const SCROLL_PARALLAX_SPRING = {
 };
 
 export const REVEAL_VIEWPORT = {
-  once: true,
-  amount: 0.12 as const,
+  once: false,
+  amount: 0.14 as const,
 };

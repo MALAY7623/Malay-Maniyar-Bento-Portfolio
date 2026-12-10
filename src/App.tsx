@@ -38,6 +38,7 @@ import {
   computeActiveSection,
   computeSectionReadingProgress,
 } from './utils/portfolioLogic';
+import { mergeCloudAndDefaultDesignProjects } from './utils/cmsUtils';
 import {
   resolveSectionByArrowKey,
   shouldHandleGlobalArrowNavigation,
@@ -122,7 +123,10 @@ export default function App() {
 
   const siteConfig = cloudSiteConfig ?? DEFAULT_SITE_CONFIG;
   const ugcReels = cloudReels ?? UGC_REELS;
-  const designProjects = cloudDesigns ?? DESIGN_PROJECTS;
+  const designProjects = useMemo(
+    () => mergeCloudAndDefaultDesignProjects(cloudDesigns, DESIGN_PROJECTS),
+    [cloudDesigns],
+  );
   const capabilities = cloudCapabilities ?? CAPABILITIES;
   const isUsingCloudDefaults = !cloudSiteConfig;
 
@@ -834,6 +838,7 @@ export default function App() {
           <Suspense fallback={null}>
             <ArtworkLightboxModal
               project={activeArtwork}
+              activeCategory={activeDesignCategory}
               onClose={() => setActiveArtwork(null)}
               onStartProject={() => setIsInquiryOpen(true)}
               isAdmin={isAdmin}

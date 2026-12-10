@@ -11,28 +11,43 @@ import {
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
-import type { DesignProject } from '../types/portfolio';
-import { clampComparisonPercent, stepComparisonPercent } from '../utils/portfolioLogic';
+import type { DesignCategory, DesignProject } from '../types/portfolio';
+import {
+  clampComparisonPercent,
+  hasCompleteBeforeAfterPair,
+  isEditorialRetouchCategory,
+  stepComparisonPercent,
+} from '../utils/portfolioLogic';
 import { compressImageFileToDataUrl } from '../utils/cmsUtils';
 import { EDITORIAL_EASE, SMOOTH_SPRING } from '../utils/motionConfig';
 import { ResilientImage } from './BentoPrimitives';
 
 interface ArtworkLightboxModalProps {
   project: DesignProject | null;
+  activeCategory?: DesignCategory;
   isAdmin?: boolean;
   onUpdateProject?: (updated: DesignProject) => Promise<void> | void;
   onClose: () => void;
   onStartProject: () => void;
 }
 
+function isBuiltInRawSamplePlate(beforeUrl: string, afterUrl: string): boolean {
+  const trimmedBefore = beforeUrl.trim();
+  return trimmedBefore.endsWith('_before.jpg') || trimmedBefore === afterUrl.trim();
+}
+
 export function ArtworkLightboxModal({
   project,
+  activeCategory = 'All Projects',
   isAdmin = false,
   onUpdateProject,
   onClose,
   onStartProject,
 }: ArtworkLightboxModalProps) {
-  const [viewMode, setViewMode] = useState<'after' | 'before' | 'compare' | 'original-pixels'>('after');
+  const [viewMode, setViewMode] = useState<'after' | 'before' | 'compare' | 'original-pixels'>(
+    'after',
+  );
+  const [activeGalleryIdx, setActiveGalleryIdx] = useState(0);
   const [isZoomed, setIsZoomed] = useState(false);
   const [panOrigin, setPanOrigin] = useState({ x: 50, y: 50 });
   const [splitPercent, setSplitPercent] = useState(50);
@@ -46,7 +61,22 @@ export function ArtworkLightboxModal({
   const beforeInputRef = useRef<HTMLInputElement>(null);
   const afterInputRef = useRef<HTMLInputElement>(null);
 
-  const hasBeforeImage = Boolean(project?.beforeImageUrl && project.beforeImageUrl.trim());
+  const isEditorialProject = Boolean(project && isEditorialRetouchCategory(project.category));
+  const isEditorialContext = isEditorialRetouchCategory(activeCategory);
+  const hasBeforePair = hasCompleteBeforeAfterPair(project);
+  // Strict separation: comparison slider only activates when viewing within 'Editorial & retouch'
+  const allowComparisonMode = isEditorialContext && isEditorialProject && hasBeforePair;
+
+  const allProjectImages = React.useMemo(() => {
+    if (!project) return [];
+    const extras = Array.isArray(project.galleryImages)
+      ? project.galleryImages.filter((u) => typeof u === 'string' && u.trim().length > 0)
+      : [];
+    return [project.imageUrl, ...extras];
+  }, [project]);
+
+  const currentDisplayImage =
+    allProjectImages[activeGalleryIdx] || project?.imageUrl || '';
 
   useEffect(() => {
     if (!project) return;
@@ -55,8 +85,13 @@ export function ArtworkLightboxModal({
     setCopiedHex(null);
     setNativeDims(null);
     setSplitPercent(50);
-    setViewMode(project.beforeImageUrl && project.beforeImageUrl.trim() ? 'compare' : 'after');
-  }, [project?.id, project?.beforeImageUrl]);
+    setActiveGalleryIdx(0);
+    const shouldCompare =
+      isEditorialRetouchCategory(activeCategory) &&
+      isEditorialRetouchCategory(project.category) &&
+      hasCompleteBeforeAfterPair(project);
+    setViewMode(shouldCompare ? 'compare' : 'after');
+  }, [project?.id, project?.beforeImageUrl, project?.category, activeCategory]);
 
   useEffect(() => {
     if (!project) return;
@@ -139,10 +174,12 @@ export function ArtworkLightboxModal({
           : { ...project, imageUrl: dataUrl };
       await onUpdateProject(updated);
       if (slot === 'before') {
-        setViewMode('compare');
-        setStatusMessage('Before image added — Before / After slider is now active.');
+        if (isEditorialContext && isEditorialProject) {
+          setViewMode('compare');
+        }
+        setStatusMessage('Original (Before) image updated.');
       } else {
-        setStatusMessage('After image updated at original resolution.');
+        setStatusMessage('Retouched (After) image updated at original resolution.');
       }
       window.setTimeout(() => setStatusMessage(null), 3200);
     } catch (err) {
@@ -202,8 +239,8 @@ export function ArtworkLightboxModal({
               </div>
 
               <div className="flex flex-wrap items-center gap-2 shrink-0">
-                {/* Before / After Mode Switcher when project has a Before image */}
-                {hasBeforeImage && (
+                {/* Before / After Mode Switcher ONLY when in Editorial & retouch with a complete pair */}
+                {allowComparisonMode && (
                   <div className="inline-flex items-center gap-1 p-1 rounded-xl bg-[var(--surface-elevated)] border border-[var(--border-subtle)]">
                     <button
                       type="button"
@@ -247,7 +284,7 @@ export function ArtworkLightboxModal({
                   onClick={() =>
                     setViewMode((prev) =>
                       prev === 'original-pixels'
-                        ? hasBeforeImage
+                        ? allowComparisonMode
                           ? 'compare'
                           : 'after'
                         : 'original-pixels',
@@ -305,7 +342,7 @@ export function ArtworkLightboxModal({
             {/* Body Split: High-Res Zoomable / Before-After Artwork + Palette, Tools & Rationale */}
             <div className="grid grid-cols-1 lg:grid-cols-12">
               {/* Artwork Canvas */}
-              {viewMode === 'compare' && hasBeforeImage ? (
+              {viewMode === 'compare' && allowComparisonMode ? (
                 <div
                   ref={compareFrameRef}
                   role="slider"
@@ -341,12 +378,20 @@ export function ArtworkLightboxModal({
                       src={project.beforeImageUrl!}
                       alt={`${project.title} — Before`}
                       className="w-full h-full max-h-[72vh] object-contain"
+                      style={
+                        isBuiltInRawSamplePlate(project.beforeImageUrl!, project.imageUrl)
+                          ? {
+                              filter:
+                                'saturate(0.35) contrast(0.83) brightness(0.94) hue-rotate(-6deg)',
+                            }
+                          : undefined
+                      }
                       fallbackTitle={`${project.title} (Before)`}
                       fallbackAccent="#4A4A4E"
                     />
                   </div>
 
-                  {/* Labels */}
+                  {/* Minimal Before and After Labels */}
                   <div
                     aria-hidden="true"
                     className="absolute top-4 left-4 px-2.5 py-1 rounded-md bg-black/75 text-[11px] font-semibold text-white tracking-wide"
@@ -375,13 +420,8 @@ export function ArtworkLightboxModal({
               ) : viewMode === 'original-pixels' ? (
                 <div className="lg:col-span-7 bg-[#0E0E11] relative max-h-[74vh] overflow-auto p-4 flex items-start justify-start">
                   <img
-                    src={
-                      hasBeforeImage && viewMode === ('before' as string)
-                        ? project.beforeImageUrl!
-                        : project.imageUrl
-                    }
+                    src={currentDisplayImage}
                     alt={`${project.title} 1:1 original pixel resolution`}
-                    referrerPolicy="no-referrer"
                     onLoad={(e) =>
                       setNativeDims({
                         width: e.currentTarget.naturalWidth,
@@ -392,33 +432,77 @@ export function ArtworkLightboxModal({
                   />
                 </div>
               ) : (
-                <div
-                  onMouseMove={handleMouseMove}
-                  onClick={() => setIsZoomed((prev) => !prev)}
-                  className={`lg:col-span-7 bg-[#0E0E11] relative min-h-[340px] sm:min-h-[480px] flex items-center justify-center overflow-hidden ${
-                    isZoomed ? 'cursor-zoom-out' : 'cursor-zoom-in'
-                  }`}
-                >
+                <div className="lg:col-span-7 bg-[#0E0E11] flex flex-col justify-between">
                   <div
-                    className="w-full h-full flex items-center justify-center transition-transform duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] will-change-transform"
-                    style={{
-                      transform: isZoomed ? 'scale(1.75)' : 'scale(1)',
-                      transformOrigin: `${panOrigin.x}% ${panOrigin.y}%`,
-                    }}
+                    onMouseMove={handleMouseMove}
+                    onClick={() => setIsZoomed((prev) => !prev)}
+                    className={`relative min-h-[340px] sm:min-h-[480px] flex-1 flex items-center justify-center overflow-hidden ${
+                      isZoomed ? 'cursor-zoom-out' : 'cursor-zoom-in'
+                    }`}
                   >
-                    <ResilientImage
-                      src={
-                        viewMode === 'before' && hasBeforeImage
-                          ? project.beforeImageUrl!
-                          : project.imageUrl
-                      }
-                      alt={`${project.title} high-resolution view`}
-                      className="w-full h-full max-h-[72vh] object-contain"
-                      fallbackTitle={project.title}
-                      fallbackAccent={project.palette[0]?.hex || '#8A85E8'}
-                      onDimensionsLoaded={setNativeDims}
-                    />
+                    <div
+                      className="w-full h-full flex items-center justify-center transition-transform duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] will-change-transform"
+                      style={{
+                        transform: isZoomed ? 'scale(1.75)' : 'scale(1)',
+                        transformOrigin: `${panOrigin.x}% ${panOrigin.y}%`,
+                      }}
+                    >
+                      <ResilientImage
+                        src={
+                          viewMode === 'before' && allowComparisonMode
+                            ? project.beforeImageUrl!
+                            : currentDisplayImage
+                        }
+                        alt={`${project.title} high-resolution view`}
+                        className="w-full h-full max-h-[70vh] object-contain"
+                        style={
+                          viewMode === 'before' &&
+                          allowComparisonMode &&
+                          isBuiltInRawSamplePlate(project.beforeImageUrl!, project.imageUrl)
+                            ? {
+                                filter:
+                                  'saturate(0.35) contrast(0.83) brightness(0.94) hue-rotate(-6deg)',
+                              }
+                            : undefined
+                        }
+                        fallbackTitle={project.title}
+                        fallbackAccent={project.palette[0]?.hex || '#8A85E8'}
+                        onDimensionsLoaded={setNativeDims}
+                      />
+                    </div>
                   </div>
+
+                  {/* Multi-Image Gallery Strip when project has additional galleryImages */}
+                  {allProjectImages.length > 1 && (
+                    <div className="px-4 py-3 border-t border-white/10 bg-black/50 flex items-center gap-2.5 overflow-x-auto">
+                      {allProjectImages.map((imgUrl, idx) => {
+                        const isSelected = activeGalleryIdx === idx;
+                        return (
+                          <button
+                            key={`${imgUrl}-${idx}`}
+                            type="button"
+                            onClick={() => {
+                              setActiveGalleryIdx(idx);
+                              setIsZoomed(false);
+                            }}
+                            aria-label={`View project image ${idx + 1}`}
+                            className={`relative w-14 h-11 rounded-lg overflow-hidden border-2 shrink-0 cursor-pointer transition-all ${
+                              isSelected
+                                ? 'border-[var(--periwinkle)] scale-105'
+                                : 'border-white/20 opacity-70 hover:opacity-100'
+                            }`}
+                          >
+                            <ResilientImage
+                              src={imgUrl}
+                              alt={`${project.title} plate ${idx + 1}`}
+                              className="w-full h-full object-cover"
+                              fallbackTitle={`${idx + 1}`}
+                            />
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
                 </div>
               )}
 
@@ -434,14 +518,16 @@ export function ArtworkLightboxModal({
                     </p>
                   </div>
 
-                  {/* Admin Quick Before / After Image Update Option inside Lightbox */}
+                  {/* Admin Quick Image Update Option inside Lightbox (shows Before/After only for Editorial & retouch projects) */}
                   {isAdmin && onUpdateProject && (
                     <div className="p-3.5 rounded-2xl bg-[var(--surface-subtle)] border border-[var(--border-subtle)] space-y-2.5">
                       <div className="flex items-center justify-between gap-2">
                         <p className="text-xs font-bold text-[var(--ink)]">
-                          Before &amp; After Image Update
+                          {isEditorialProject
+                            ? 'Editorial Before & After Image Update'
+                            : 'Artwork Image Update'}
                         </p>
-                        {hasBeforeImage && (
+                        {isEditorialProject && hasBeforePair && (
                           <button
                             type="button"
                             onClick={() => {
@@ -456,13 +542,32 @@ export function ArtworkLightboxModal({
                         )}
                       </div>
                       <div className="flex flex-wrap items-center gap-2">
-                        <input
-                          ref={beforeInputRef}
-                          type="file"
-                          accept="image/*"
-                          onChange={(e) => handleQuickImageUpdate('before', e)}
-                          className="sr-only"
-                        />
+                        {isEditorialProject && (
+                          <>
+                            <input
+                              ref={beforeInputRef}
+                              type="file"
+                              accept="image/*"
+                              onChange={(e) => handleQuickImageUpdate('before', e)}
+                              className="sr-only"
+                            />
+                            <button
+                              type="button"
+                              disabled={uploadingSlot !== null}
+                              onClick={() => beforeInputRef.current?.click()}
+                              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[var(--surface-card)] border border-[var(--border-subtle)] text-xs font-bold text-[var(--ink)] hover:opacity-90 cursor-pointer"
+                            >
+                              <Upload className="w-3.5 h-3.5" aria-hidden="true" />
+                              <span>
+                                {uploadingSlot === 'before'
+                                  ? 'Uploading...'
+                                  : hasBeforePair
+                                    ? 'Update Before Photo'
+                                    : 'Add Before Photo'}
+                              </span>
+                            </button>
+                          </>
+                        )}
                         <input
                           ref={afterInputRef}
                           type="file"
@@ -473,27 +578,16 @@ export function ArtworkLightboxModal({
                         <button
                           type="button"
                           disabled={uploadingSlot !== null}
-                          onClick={() => beforeInputRef.current?.click()}
-                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[var(--surface-card)] border border-[var(--border-subtle)] text-xs font-bold text-[var(--ink)] hover:opacity-90 cursor-pointer"
-                        >
-                          <Upload className="w-3.5 h-3.5" aria-hidden="true" />
-                          <span>
-                            {uploadingSlot === 'before'
-                              ? 'Uploading...'
-                              : hasBeforeImage
-                                ? 'Update Before Photo'
-                                : 'Add Before Photo'}
-                          </span>
-                        </button>
-                        <button
-                          type="button"
-                          disabled={uploadingSlot !== null}
                           onClick={() => afterInputRef.current?.click()}
                           className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[var(--periwinkle)] text-xs font-bold text-white hover:opacity-90 cursor-pointer"
                         >
                           <Upload className="w-3.5 h-3.5" aria-hidden="true" />
                           <span>
-                            {uploadingSlot === 'after' ? 'Uploading...' : 'Update After Photo'}
+                            {uploadingSlot === 'after'
+                              ? 'Uploading...'
+                              : isEditorialProject
+                                ? 'Update After Photo'
+                                : 'Replace Artwork Photo'}
                           </span>
                         </button>
                       </div>

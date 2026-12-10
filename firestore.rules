@@ -81,7 +81,8 @@ service cloud.firestore {
         ]) &&
         request.resource.data.keys().hasOnly([
           'title', 'subtitle', 'category', 'year', 'client',
-          'imageUrl', 'beforeImageUrl', 'aspectClass', 'palette', 'tools',
+          'imageUrl', 'beforeImageUrl', 'galleryImages', 'status',
+          'aspectClass', 'palette', 'tools',
           'rationale', 'deliverables', 'sortOrder', 'updatedAt'
         ]) &&
         request.resource.data.title is string &&
@@ -93,6 +94,13 @@ service cloud.firestore {
         (!('beforeImageUrl' in request.resource.data) || (
           request.resource.data.beforeImageUrl is string &&
           request.resource.data.beforeImageUrl.size() <= 260000
+        )) &&
+        (!('galleryImages' in request.resource.data) || (
+          request.resource.data.galleryImages is list &&
+          request.resource.data.galleryImages.size() <= 6
+        )) &&
+        (!('status' in request.resource.data) || (
+          request.resource.data.status in ['published', 'draft']
         )) &&
         request.resource.data.sortOrder is number &&
         request.resource.data.sortOrder >= 0 &&

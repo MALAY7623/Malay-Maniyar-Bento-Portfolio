@@ -11,17 +11,53 @@ export const MIN_SLIDER_PERCENT = 5;
 export const MAX_SLIDER_PERCENT = 95;
 
 /**
+ * Case-insensitive check for the dedicated 'Editorial & retouch' category.
+ */
+export function isEditorialRetouchCategory(category: string | undefined | null): boolean {
+  return typeof category === 'string' && category.trim().toLowerCase() === 'editorial & retouch';
+}
+
+/**
+ * Checks whether a project contains both a valid original (Before) and retouched (After) image pair.
+ */
+export function hasCompleteBeforeAfterPair(
+  project: Pick<DesignProject, 'imageUrl' | 'beforeImageUrl'> | null | undefined,
+): boolean {
+  if (!project) return false;
+  return Boolean(
+    typeof project.imageUrl === 'string' &&
+      project.imageUrl.trim().length > 0 &&
+      typeof project.beforeImageUrl === 'string' &&
+      project.beforeImageUrl.trim().length > 0,
+  );
+}
+
+/**
+ * Returns true when a project is publicly published (default when status is omitted).
+ */
+export function isProjectPublished(
+  project: Pick<DesignProject, 'status'> | null | undefined,
+): boolean {
+  if (!project) return false;
+  return project.status !== 'draft';
+}
+
+/**
  * Filter design projects by selected category.
- * Returns all projects when 'All Projects' is selected.
+ * Excludes draft projects by default unless includeDrafts is true.
+ * Returns all published projects when 'All Projects' is selected.
  */
 export function filterDesignProjects(
   projects: DesignProject[],
   category: DesignCategory,
+  includeDrafts = false,
 ): DesignProject[] {
+  const visible = includeDrafts ? projects : projects.filter((p) => isProjectPublished(p));
   if (category === 'All Projects') {
-    return projects;
+    return visible;
   }
-  return projects.filter((project) => project.category === category);
+  const normalizedTarget = category.trim().toLowerCase();
+  return visible.filter((project) => project.category.trim().toLowerCase() === normalizedTarget);
 }
 
 /**

@@ -137,12 +137,9 @@
         },
         "category": {
           "type": "string",
-          "enum": [
-            "Brand Identity",
-            "Posters & Campaigns",
-            "Digital E-Books",
-            "AI Visuals & Portraits"
-          ]
+          "minLength": 1,
+          "maxLength": 60,
+          "description": "Portfolio category name (e.g. Brand Identity, Posters & Campaigns, Digital E-Books, AI Visuals & Portraits, Editorial & retouch, or custom admin categories)."
         },
         "year": {
           "type": "string",
@@ -161,7 +158,16 @@
         "beforeImageUrl": {
           "type": "string",
           "maxLength": 260000,
-          "description": "Optional Before image URL or data URL for interactive Before/After comparison."
+          "description": "Optional Before image URL or data URL for interactive Before/After comparison in Editorial & retouch."
+        },
+        "galleryImages": {
+          "type": "array",
+          "description": "Optional list of up to 6 supporting gallery image URLs or data URLs."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["published", "draft"],
+          "description": "Publication visibility status."
         },
         "aspectClass": {
           "type": "string",

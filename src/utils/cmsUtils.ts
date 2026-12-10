@@ -64,6 +64,13 @@ export function createSlugId(prefix: string, label: string): string {
   return `${safePrefix}-${slug || 'entry'}-${suffix}`.slice(0, 120);
 }
 
+const LEGACY_FOUR_CATEGORIES = [
+  'brand identity',
+  'posters & campaigns',
+  'digital e-books',
+  'ai visuals & portraits',
+];
+
 export function sanitizeDesignCategories(raw: unknown): string[] {
   if (!Array.isArray(raw)) {
     return [...DEFAULT_DESIGN_CATEGORIES];
@@ -82,7 +89,20 @@ export function sanitizeDesignCategories(raw: unknown): string[] {
     if (cleaned.length >= 16) break;
   }
 
-  return cleaned.length > 0 ? cleaned : [...DEFAULT_DESIGN_CATEGORIES];
+  if (cleaned.length === 0) {
+    return [...DEFAULT_DESIGN_CATEGORIES];
+  }
+
+  // Transparently upgrade any pre-existing Firestore site_config/main document that still holds
+  // the original 4 default categories so 'Editorial & retouch' appears immediately after 'AI Visuals & Portraits'
+  if (
+    cleaned.length === LEGACY_FOUR_CATEGORIES.length &&
+    cleaned.every((cat, idx) => cat.toLowerCase() === LEGACY_FOUR_CATEGORIES[idx])
+  ) {
+    return [...cleaned, 'Editorial & retouch'];
+  }
+
+  return cleaned;
 }
 
 export function sanitizeVisibleSections(raw: unknown): NavSectionId[] {
@@ -263,6 +283,13 @@ export function sanitizeDesignProjectPayload(project: Omit<DesignProject, 'id'>,
     ? project.aspectClass
     : 'aspect-[4/3]';
 
+  const galleryImages = (Array.isArray(project.galleryImages) ? project.galleryImages : [])
+    .map((url) => normalizeImageUrl(truncateString(url, 260000)))
+    .filter(Boolean)
+    .slice(0, 6);
+
+  const status: 'published' | 'draft' = project.status === 'draft' ? 'draft' : 'published';
+
   return {
     title: truncateString(project.title, 140) || 'Untitled Project',
     subtitle: truncateString(project.subtitle, 240),
@@ -273,6 +300,8 @@ export function sanitizeDesignProjectPayload(project: Omit<DesignProject, 'id'>,
       normalizeImageUrl(truncateString(project.imageUrl, 260000)) ||
       '/src/assets/images/design_brand_identity_1795169924996.jpg',
     beforeImageUrl: normalizeImageUrl(truncateString(project.beforeImageUrl || '', 260000)),
+    galleryImages,
+    status,
     aspectClass,
     palette: (Array.isArray(project.palette) ? project.palette : [])
       .slice(0, 6)
@@ -288,6 +317,54 @@ export function sanitizeDesignProjectPayload(project: Omit<DesignProject, 'id'>,
     deliverables: truncateString(project.deliverables, 300),
     sortOrder: Math.min(1000, Math.max(0, Math.round(Number(project.sortOrder ?? sortOrder) || 0))),
   };
+}
+
+/**
+ * Merges cloud design projects with newly added default 'Editorial & retouch' projects
+ * if the Firestore collection was seeded prior to the 'Editorial & retouch' enhancement,
+ * while respecting any project deletions tracked by the administrator.
+ */
+export function mergeCloudAndDefaultDesignProjects(
+  cloudProjects: DesignProject[] | null,
+  defaultProjects: DesignProject[],
+  deletedIds: ReadonlySet<string> = new Set(),
+): DesignProject[] {
+  if (!cloudProjects || cloudProjects.length === 0) {
+    return defaultProjects.filter((p) => !deletedIds.has(p.id));
+  }
+
+  const existingIds = new Set(cloudProjects.map((p) => p.id));
+  const hasAnyEditorialRetouch = cloudProjects.some(
+    (p) => p.category.trim().toLowerCase() === 'editorial & retouch',
+  );
+
+  if (hasAnyEditorialRetouch) {
+    return cloudProjects;
+  }
+
+  const missingEditorialDefaults = defaultProjects.filter(
+    (p) =>
+      p.category.trim().toLowerCase() === 'editorial & retouch' &&
+      !existingIds.has(p.id) &&
+      !deletedIds.has(p.id),
+  );
+
+  if (missingEditorialDefaults.length === 0) {
+    return cloudProjects;
+  }
+
+  const maxSortOrder = cloudProjects.reduce(
+    (max, item, idx) => Math.max(max, item.sortOrder ?? idx),
+    0,
+  );
+
+  return [
+    ...cloudProjects,
+    ...missingEditorialDefaults.map((item, offset) => ({
+      ...item,
+      sortOrder: maxSortOrder + offset + 1,
+    })),
+  ];
 }
 
 export function sanitizeCapabilityPayload(cap: Omit<CapabilityItem, 'id'>, sortOrder = 0) {

@@ -1,17 +1,19 @@
 import { useEffect, type RefObject } from 'react';
 
 /**
- * GSAP + ScrollTrigger editorial typography and section choreography hook.
- * Dynamically imports GSAP after initial paint so GSAP stays out of the critical
- * entry JS chunk while preserving smooth scroll-triggered reveals and clean
- * `gsap.context()` teardown.
+ * Repeatable Scroll-Triggered Editorial Typography & Spatial Card Choreography Hook.
+ * Uses IntersectionObserver + GSAP to trigger coordinated entrance animations whenever
+ * elements enter the viewport (scrolling downward OR upward) and cleanly resets their
+ * state when they leave the viewport so animations replay consistently on every revisit.
  */
 export function useGsapSectionMotion(
   scopeRef: RefObject<HTMLElement | null>,
   enabled = true,
 ): void {
   useEffect(() => {
-    if (!enabled || typeof window === 'undefined') return;
+    if (!enabled || typeof window === 'undefined' || typeof IntersectionObserver === 'undefined') {
+      return;
+    }
     const scope = scopeRef.current;
     if (!scope) return;
 
@@ -19,106 +21,182 @@ export function useGsapSectionMotion(
     if (prefersReducedMotion) return;
 
     let cancelled = false;
-    let revertFn: (() => void) | null = null;
+    let cleanupFn: (() => void) | null = null;
 
-    const initGsap = async () => {
+    const initRepeatableMotion = async () => {
       try {
-        const [{ default: gsap }, { ScrollTrigger }] = await Promise.all([
-          import('gsap'),
-          import('gsap/ScrollTrigger'),
-        ]);
+        const { default: gsap } = await import('gsap');
         if (cancelled || !scopeRef.current) return;
 
-        gsap.registerPlugin(ScrollTrigger);
+        const currentScope = scopeRef.current;
+        const heroGroup = currentScope.querySelector<HTMLElement>('#about');
+        const sectionHeadings = Array.from(
+          currentScope.querySelectorAll<HTMLElement>('[data-gsap="section-heading"]'),
+        );
+        const spatialGroups = Array.from(
+          currentScope.querySelectorAll<HTMLElement>('[data-gsap="spatial-group"]'),
+        );
 
-        const ctx = gsap.context(() => {
-          // 1. Subtle hero display typography glide (kept visible on frame 0 for instant LCP)
-          const heroClips = gsap.utils.toArray<HTMLElement>('[data-gsap="hero-clip"]');
-          if (heroClips.length > 0) {
-            gsap.fromTo(
-              heroClips,
-              { y: 12 },
-              {
-                y: 0,
-                duration: 0.65,
-                stagger: 0.08,
-                ease: 'power3.out',
-                clearProps: 'transform',
-              },
-            );
-          }
+        const activeStateMap = new WeakMap<Element, boolean>();
 
-          // 2. Scroll-triggered editorial section heading mask reveals
-          const sectionHeadings = gsap.utils.toArray<HTMLElement>('[data-gsap="section-heading"]');
-          sectionHeadings.forEach((heading) => {
-            gsap.fromTo(
-              heading,
-              {
-                clipPath: 'inset(0% 0% 100% 0%)',
-                y: 22,
-                opacity: 0,
+        const playHeroClips = (container: HTMLElement) => {
+          const clips = container.querySelectorAll<HTMLElement>('[data-gsap="hero-clip"]');
+          if (clips.length === 0) return;
+          gsap.killTweensOf(clips);
+          gsap.fromTo(
+            clips,
+            { y: 18, opacity: 0 },
+            {
+              y: 0,
+              opacity: 1,
+              duration: 0.68,
+              stagger: 0.08,
+              ease: 'power3.out',
+              overwrite: 'auto',
+            },
+          );
+        };
+
+        const resetHeroClips = (container: HTMLElement) => {
+          const clips = container.querySelectorAll<HTMLElement>('[data-gsap="hero-clip"]');
+          if (clips.length === 0) return;
+          gsap.killTweensOf(clips);
+          gsap.set(clips, { y: 18, opacity: 0 });
+        };
+
+        const playHeading = (heading: HTMLElement) => {
+          gsap.killTweensOf(heading);
+          gsap.fromTo(
+            heading,
+            {
+              clipPath: 'inset(0% 0% 100% 0%)',
+              y: 22,
+              opacity: 0,
+            },
+            {
+              clipPath: 'inset(0% 0% 0% 0%)',
+              y: 0,
+              opacity: 1,
+              duration: 0.78,
+              ease: 'power3.out',
+              overwrite: 'auto',
+              onComplete: () => {
+                heading.style.clipPath = '';
               },
-              {
-                clipPath: 'inset(0% 0% 0% 0%)',
-                y: 0,
-                opacity: 1,
-                duration: 0.85,
-                ease: 'power3.out',
-                clearProps: 'clipPath,transform',
-                scrollTrigger: {
-                  trigger: heading,
-                  start: 'top 88%',
-                  once: true,
-                },
-              },
-            );
+            },
+          );
+        };
+
+        const resetHeading = (heading: HTMLElement) => {
+          gsap.killTweensOf(heading);
+          gsap.set(heading, {
+            clipPath: 'inset(0% 0% 100% 0%)',
+            y: 22,
+            opacity: 0,
           });
+        };
 
-          // 3. Staggered 3D-perspective spatial card reveals (Capabilities & Contact Finale)
-          const cardGroups = gsap.utils.toArray<HTMLElement>('[data-gsap="spatial-group"]');
-          cardGroups.forEach((group) => {
-            const cards = group.querySelectorAll<HTMLElement>('[data-gsap="spatial-card"]');
-            if (cards.length === 0) return;
-            gsap.fromTo(
-              cards,
-              {
-                opacity: 0,
-                y: 34,
-                rotateX: 8,
-                transformPerspective: 900,
-              },
-              {
-                opacity: 1,
-                y: 0,
-                rotateX: 0,
-                duration: 0.85,
-                stagger: 0.11,
-                ease: 'power3.out',
-                clearProps: 'transform',
-                scrollTrigger: {
-                  trigger: group,
-                  start: 'top 86%',
-                  once: true,
-                },
-              },
-            );
+        const playSpatialGroup = (group: HTMLElement) => {
+          const cards = group.querySelectorAll<HTMLElement>('[data-gsap="spatial-card"]');
+          if (cards.length === 0) return;
+          gsap.killTweensOf(cards);
+          gsap.fromTo(
+            cards,
+            {
+              opacity: 0,
+              y: 32,
+              rotateX: 7,
+              transformPerspective: 900,
+            },
+            {
+              opacity: 1,
+              y: 0,
+              rotateX: 0,
+              duration: 0.78,
+              stagger: 0.11,
+              ease: 'power3.out',
+              overwrite: 'auto',
+              clearProps: 'transform',
+            },
+          );
+        };
+
+        const resetSpatialGroup = (group: HTMLElement) => {
+          const cards = group.querySelectorAll<HTMLElement>('[data-gsap="spatial-card"]');
+          if (cards.length === 0) return;
+          gsap.killTweensOf(cards);
+          gsap.set(cards, {
+            opacity: 0,
+            y: 32,
+            rotateX: 7,
+            transformPerspective: 900,
           });
-        }, scope);
+        };
 
-        revertFn = () => ctx.revert();
+        const observer = new IntersectionObserver(
+          (entries) => {
+            for (const entry of entries) {
+              const target = entry.target as HTMLElement;
+              const wasActive = activeStateMap.get(target) ?? false;
+
+              if (entry.isIntersecting && entry.intersectionRatio >= 0.08) {
+                if (!wasActive) {
+                  activeStateMap.set(target, true);
+                  target.dataset.scrollReveal = 'visible';
+
+                  if (target === heroGroup) {
+                    playHeroClips(target);
+                  } else if (target.dataset.gsap === 'section-heading') {
+                    playHeading(target);
+                  } else if (target.dataset.gsap === 'spatial-group') {
+                    playSpatialGroup(target);
+                  }
+                }
+              } else if (!entry.isIntersecting) {
+                // Element has completely left the viewport (above or below) — reset for next visit
+                if (wasActive) {
+                  activeStateMap.set(target, false);
+                  target.dataset.scrollReveal = 'hidden';
+
+                  if (target === heroGroup) {
+                    resetHeroClips(target);
+                  } else if (target.dataset.gsap === 'section-heading') {
+                    resetHeading(target);
+                  } else if (target.dataset.gsap === 'spatial-group') {
+                    resetSpatialGroup(target);
+                  }
+                }
+              }
+            }
+          },
+          {
+            threshold: [0, 0.08, 0.18],
+            rootMargin: '0px 0px -4% 0px',
+          },
+        );
+
+        if (heroGroup) {
+          observer.observe(heroGroup);
+        }
+        sectionHeadings.forEach((heading) => observer.observe(heading));
+        spatialGroups.forEach((group) => observer.observe(group));
+
+        cleanupFn = () => {
+          observer.disconnect();
+        };
       } catch {
         // Leave native readable typography intact if chunk fails to load
       }
     };
 
     const rafId = window.requestAnimationFrame(() => {
-      void initGsap();
+      void initRepeatableMotion();
     });
 
     return () => {
       cancelled = true;
       window.cancelAnimationFrame(rafId);
-      revertFn?.();
+      cleanupFn?.();
     };
   }, [scopeRef, enabled]);
 }

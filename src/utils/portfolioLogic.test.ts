@@ -392,11 +392,13 @@ test('sanitizeDesignCategories and sanitizeVisibleSections preserve order, dedup
   const withBeforeImage = sanitizeDesignProjectPayload({
     title: 'Color Grade Retouch',
     subtitle: 'Before & After study',
-    category: 'AI Visuals & Portraits',
+    category: 'Editorial & retouch',
     year: '2026',
     client: 'Studio',
     imageUrl: '/after.jpg',
     beforeImageUrl: 'https://drive.google.com/file/d/1TNHf881kvCehLJe6yqZWiRTVq7bGSHRv/view',
+    galleryImages: ['/plate-1.jpg', '/plate-2.jpg'],
+    status: 'draft',
     aspectClass: 'aspect-[3/4]',
     palette: [],
     tools: ['Photoshop'],
@@ -407,8 +409,118 @@ test('sanitizeDesignCategories and sanitizeVisibleSections preserve order, dedup
     withBeforeImage.beforeImageUrl,
     'https://lh3.googleusercontent.com/d/1TNHf881kvCehLJe6yqZWiRTVq7bGSHRv=s0',
   );
+  assert.deepEqual(withBeforeImage.galleryImages, ['/plate-1.jpg', '/plate-2.jpg']);
+  assert.equal(withBeforeImage.status, 'draft');
 });
 
+test('Editorial & retouch category sequence, before/after pair detection, draft filtering, and legacy migration', async () => {
+  const {
+    DEFAULT_DESIGN_CATEGORIES,
+    DESIGN_CATEGORIES,
+    DESIGN_PROJECTS,
+  } = await import('../data/portfolioData');
+  const {
+    hasCompleteBeforeAfterPair,
+    isEditorialRetouchCategory,
+    isProjectPublished,
+  } = await import('./portfolioLogic');
+  const {
+    mergeCloudAndDefaultDesignProjects,
+    sanitizeDesignCategories,
+  } = await import('./cmsUtils');
 
+  // 1. Exact category sequence
+  assert.deepEqual(DESIGN_CATEGORIES, [
+    'All Projects',
+    'Brand Identity',
+    'Posters & Campaigns',
+    'Digital E-Books',
+    'AI Visuals & Portraits',
+    'Editorial & retouch',
+  ]);
+  assert.deepEqual(DEFAULT_DESIGN_CATEGORIES, [
+    'Brand Identity',
+    'Posters & Campaigns',
+    'Digital E-Books',
+    'AI Visuals & Portraits',
+    'Editorial & retouch',
+  ]);
 
+  // 2. Legacy 4-category Firestore document automatically upgrades to include Editorial & retouch
+  assert.deepEqual(
+    sanitizeDesignCategories([
+      'Brand Identity',
+      'Posters & Campaigns',
+      'Digital E-Books',
+      'AI Visuals & Portraits',
+    ]),
+    [
+      'Brand Identity',
+      'Posters & Campaigns',
+      'Digital E-Books',
+      'AI Visuals & Portraits',
+      'Editorial & retouch',
+    ],
+  );
 
+  // 3. Editorial & retouch category and complete before/after pair checks
+  assert.equal(isEditorialRetouchCategory('Editorial & retouch'), true);
+  assert.equal(isEditorialRetouchCategory('editorial & retouch'), true);
+  assert.equal(isEditorialRetouchCategory('AI Visuals & Portraits'), false);
+  assert.equal(isEditorialRetouchCategory('All Projects'), false);
+
+  assert.equal(
+    hasCompleteBeforeAfterPair({ imageUrl: '/after.jpg', beforeImageUrl: '/before.jpg' }),
+    true,
+  );
+  assert.equal(hasCompleteBeforeAfterPair({ imageUrl: '/after.jpg', beforeImageUrl: '' }), false);
+  assert.equal(hasCompleteBeforeAfterPair({ imageUrl: '/after.jpg' }), false);
+
+  // 4. Draft projects are excluded from public filterDesignProjects by default
+  const mixedProjects: DesignProject[] = [
+    ...SAMPLE_PROJECTS,
+    {
+      id: 'p-editorial-pub',
+      title: 'Published Editorial Retouch',
+      subtitle: 'Skin tone retouch',
+      category: 'Editorial & retouch',
+      year: '2026',
+      client: 'Lookbook',
+      imageUrl: '/after.jpg',
+      beforeImageUrl: '/before.jpg',
+      status: 'published',
+      aspectClass: 'aspect-[4/3]',
+      palette: [],
+      tools: ['Photoshop'],
+      rationale: 'Clean retouch',
+      deliverables: 'TIFF',
+    },
+    {
+      id: 'p-editorial-draft',
+      title: 'Unfinished Editorial Draft',
+      subtitle: 'Work in progress',
+      category: 'Editorial & retouch',
+      year: '2026',
+      client: 'Lookbook',
+      imageUrl: '/after2.jpg',
+      beforeImageUrl: '/before2.jpg',
+      status: 'draft',
+      aspectClass: 'aspect-[4/3]',
+      palette: [],
+      tools: ['Photoshop'],
+      rationale: 'Draft',
+      deliverables: 'TIFF',
+    },
+  ];
+
+  assert.equal(isProjectPublished(mixedProjects[3]), true);
+  assert.equal(isProjectPublished(mixedProjects[4]), false);
+  assert.equal(filterDesignProjects(mixedProjects, 'All Projects').length, 4);
+  assert.equal(filterDesignProjects(mixedProjects, 'All Projects', true).length, 5);
+  assert.equal(filterDesignProjects(mixedProjects, 'Editorial & retouch').length, 1);
+  assert.equal(filterDesignProjects(mixedProjects, 'Editorial & retouch')[0].id, 'p-editorial-pub');
+
+  // 5. Merging legacy cloud projects appends missing default Editorial & retouch projects
+  const merged = mergeCloudAndDefaultDesignProjects(SAMPLE_PROJECTS, DESIGN_PROJECTS);
+  assert.ok(merged.some((p) => isEditorialRetouchCategory(p.category)));
+});
