@@ -66,23 +66,19 @@ export function useGsapSectionMotion(
 
         const playHeading = (heading: HTMLElement) => {
           gsap.killTweensOf(heading);
+          heading.style.clipPath = '';
+          heading.style.opacity = '';
           gsap.fromTo(
             heading,
             {
-              clipPath: 'inset(0% 0% 100% 0%)',
-              y: 14,
-              opacity: 0,
+              y: 10,
             },
             {
-              clipPath: 'inset(0% 0% 0% 0%)',
               y: 0,
-              opacity: 1,
-              duration: 0.42,
+              duration: 0.26,
               ease: 'power3.out',
               overwrite: 'auto',
-              onComplete: () => {
-                heading.style.clipPath = '';
-              },
+              clearProps: 'transform,opacity,clipPath',
             },
           );
         };
@@ -90,9 +86,7 @@ export function useGsapSectionMotion(
         const resetHeading = (heading: HTMLElement) => {
           gsap.killTweensOf(heading);
           gsap.set(heading, {
-            clipPath: 'inset(0% 0% 100% 0%)',
-            y: 14,
-            opacity: 0,
+            y: 10,
           });
         };
 
@@ -100,23 +94,21 @@ export function useGsapSectionMotion(
           const cards = group.querySelectorAll<HTMLElement>('[data-gsap="spatial-card"]');
           if (cards.length === 0) return;
           gsap.killTweensOf(cards);
+          cards.forEach((card) => {
+            card.style.opacity = '';
+          });
           gsap.fromTo(
             cards,
             {
-              opacity: 0,
-              y: 18,
-              rotateX: 4,
-              transformPerspective: 900,
+              y: 10,
             },
             {
-              opacity: 1,
               y: 0,
-              rotateX: 0,
-              duration: 0.42,
-              stagger: 0.05,
+              duration: 0.26,
+              stagger: 0.03,
               ease: 'power3.out',
               overwrite: 'auto',
-              clearProps: 'transform',
+              clearProps: 'transform,opacity',
             },
           );
         };
@@ -126,10 +118,7 @@ export function useGsapSectionMotion(
           if (cards.length === 0) return;
           gsap.killTweensOf(cards);
           gsap.set(cards, {
-            opacity: 0,
-            y: 18,
-            rotateX: 4,
-            transformPerspective: 900,
+            y: 10,
           });
         };
 
@@ -170,8 +159,8 @@ export function useGsapSectionMotion(
             }
           },
           {
-            threshold: [0, 0.05],
-            rootMargin: '32px 0px 32px 0px',
+            threshold: 0.01,
+            rootMargin: '80px 0px 80px 0px',
           },
         );
 

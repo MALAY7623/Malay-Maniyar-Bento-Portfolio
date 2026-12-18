@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { motion, useReducedMotion, useScroll, useSpring, useTransform } from 'motion/react';
-import { Check, Copy, Mail, Play, Upload, Users } from 'lucide-react';
+import { Check, Copy, Play, Upload, Users } from 'lucide-react';
 import { FALLBACK_PORTRAIT_URL } from '../data/portfolioData';
 import type { DesignCategory, NavSectionId, SiteConfig } from '../types/portfolio';
 import { formatDuration } from '../utils/portfolioLogic';
@@ -336,18 +336,9 @@ export function HeroBento({
                 data-motion-mode="idle"
                 data-cursor="bento"
                 data-cursor-tone="periwinkle"
-                className="relative w-full min-h-[540px] lg:min-h-[610px] rounded-[32px] text-white p-5 sm:p-6 flex flex-col justify-between overflow-hidden liquid-glass-hero-shell will-change-transform [transform-style:preserve-3d]"
+                style={{ backgroundColor: 'var(--periwinkle)' }}
+                className="relative w-full min-h-[540px] lg:min-h-[610px] rounded-[32px] text-white p-7 sm:p-9 flex flex-col justify-between overflow-hidden shadow-[0_22px_50px_-14px_rgba(72,64,160,0.34)] will-change-transform [transform-style:preserve-3d]"
               >
-                {/* Internal Chromatic Refraction Glow inside the Outer Glass Shell */}
-                <div
-                  aria-hidden="true"
-                  className="absolute inset-0 pointer-events-none z-0 opacity-90"
-                  style={{
-                    background:
-                      'radial-gradient(62% 52% at 82% 18%, rgba(255, 134, 96, 0.56) 0%, rgba(244, 152, 168, 0.32) 45%, transparent 78%), radial-gradient(65% 58% at 14% 24%, rgba(124, 212, 232, 0.44) 0%, rgba(139, 130, 246, 0.38) 52%, transparent 82%), radial-gradient(70% 62% at 52% 88%, rgba(255, 128, 92, 0.48) 0%, rgba(118, 108, 238, 0.36) 55%, transparent 85%)',
-                  }}
-                />
-
                 {/* Dynamic Specular Lighting Glare Layer */}
                 <div
                   ref={glareOverlayRef}
@@ -355,32 +346,22 @@ export function HeroBento({
                   className="absolute inset-0 pointer-events-none z-10 mix-blend-soft-light opacity-0"
                 />
 
-                {/* Top Refractive Header Space + Corner Bracket */}
-                <div className="relative z-20 flex items-start justify-between px-1.5 pt-1">
-                  <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-semibold tracking-wide text-white/95 border border-white/45 bg-white/12 backdrop-blur-md shadow-[inset_0_1px_0_rgba(255,255,255,0.65)]">
-                    <span className="w-1.5 h-1.5 rounded-full bg-[#BCE1D3] shadow-[0_0_8px_#BCE1D3]" />
-                    {profile.location}
-                  </span>
-                  <div className="liquid-glass-circle-btn w-10 h-10 flex items-center justify-center text-white/95">
-                    <CornerBracket size={16} strokeWidth={2.2} />
-                  </div>
+                {/* Top-Right Notched Corner Bracket Tab */}
+                <div
+                  className="absolute top-0 right-0 z-20 w-[64px] h-[54px] rounded-bl-[24px] flex items-center justify-center transition-colors duration-300"
+                  style={{ backgroundColor: 'var(--workspace-bg)', color: 'var(--ink)' }}
+                  aria-hidden="true"
+                >
+                  <CornerBracket size={18} strokeWidth={2.4} />
                 </div>
 
-                {/* Two-Layer Glass-on-Glass Construction (Matching Reference Image):
-                    Circular Portrait Avatar Straddling the Top Edge of the Nested Frosted Glass Plate */}
-                <div className="relative z-20 mt-auto pt-14 sm:pt-16">
-                  {/* Circular Portrait Straddling Top-Left of the Inner Frosted Glass Plate */}
+                {/* Top Circular Portrait */}
+                <div className="relative z-20 pt-2">
                   <div
                     ref={avatarParallaxRef}
-                    className="relative z-30 ml-4 sm:ml-6 -mb-14 sm:-mb-16 w-fit group/avatar will-change-transform"
+                    className="relative w-fit group/avatar will-change-transform"
                   >
-                    <div
-                      className="w-32 h-32 sm:w-36 sm:h-36 rounded-full p-1.5 shadow-[0_16px_36px_rgba(14,12,24,0.34),inset_0_1.5px_1.5px_rgba(255,255,255,0.92)] overflow-hidden border-[1.5px] border-white/75 backdrop-blur-md"
-                      style={{
-                        background:
-                          'linear-gradient(145deg, rgba(255,255,255,0.52) 0%, rgba(226,184,234,0.32) 55%, rgba(255,154,126,0.36) 100%)',
-                      }}
-                    >
+                    <div className="w-36 h-36 sm:w-44 sm:h-44 rounded-full p-1.5 bg-white/30 shadow-[0_14px_34px_rgba(28,22,68,0.22)]">
                       <div
                         className="w-full h-full rounded-full overflow-hidden"
                         style={{ backgroundColor: 'var(--lilac-backdrop)' }}
@@ -423,93 +404,74 @@ export function HeroBento({
                       </>
                     )}
                   </div>
+                </div>
 
-                  {/* Nested Inner Frosted Glass Plate (.liquid-glass-inner-plate) */}
-                  <div className="liquid-glass-inner-plate rounded-[26px] pt-16 sm:pt-20 px-5 pb-5 sm:px-6 sm:pb-6 flex flex-col justify-between gap-5">
-                    {portraitError && (
-                      <p
-                        role="alert"
-                        className="text-xs font-medium text-white bg-black/45 px-3 py-1.5 rounded-xl max-w-xs border border-white/25"
-                      >
-                        {portraitError}
-                      </p>
-                    )}
-
-                    {/* Bold White Stacked Greeting & Role inside the Recessed Glass Plate */}
-                    <div
-                      ref={textParallaxRef}
-                      className="space-y-3 max-w-md will-change-transform"
+                {/* Middle Stacked Greeting & Role + Bottom Email CTA & Rotating Stamp */}
+                <div className="relative z-20 flex flex-col justify-between gap-8 pt-6">
+                  {portraitError && (
+                    <p
+                      role="alert"
+                      className="text-xs font-medium text-white bg-black/45 px-3 py-1.5 rounded-xl max-w-xs border border-white/25"
                     >
-                      <h1
-                        data-gsap="hero-clip"
-                        className="text-3xl sm:text-[2.55rem] xl:text-[2.85rem] font-extrabold tracking-[-0.035em] leading-[1.04] text-white drop-shadow-[0_2px_12px_rgba(0,0,0,0.24)] [text-wrap:balance]"
-                      >
-                        {hero.greetingPrefix}{' '}
-                        <br />
-                        {profile.name}
-                      </h1>
+                      {portraitError}
+                    </p>
+                  )}
 
-                      {/* Thin Specular Glass Role Descriptors matching the reference card */}
-                      <div className="flex flex-wrap items-center gap-2 pt-0.5">
-                        <p
-                          data-gsap="hero-clip"
-                          className="inline-flex items-center px-3 py-1 rounded-full text-xs sm:text-[13px] font-semibold text-white border border-white/55 bg-white/14 shadow-[inset_0_1px_0_rgba(255,255,255,0.65)] tracking-[-0.01em]"
-                        >
-                          {profile.role}
-                        </p>
-                        <span className="inline-flex items-center px-3 py-1 rounded-full text-[11px] sm:text-xs font-medium text-white/90 border border-white/40 bg-white/10">
-                          {profile.availability}
-                        </span>
-                      </div>
-
-                      <p className="text-xs sm:text-[13.5px] leading-relaxed text-white/90 font-medium pt-0.5">
-                        Brand identity systems, campaign print posters, short-form UGC reels, and tactile editorial retouching.
-                      </p>
-                    </div>
-
-                    {/* Bottom 3-Element Refractive Glass Action Row (Wide Capsule CTA + Direct Mail Circle + Rotating Stamp Circle) */}
-                    <div
-                      ref={bottomParallaxRef}
-                      className="relative z-10 flex items-center justify-between gap-2.5 pt-2 will-change-transform"
+                  <div
+                    ref={textParallaxRef}
+                    className="space-y-2.5 max-w-md will-change-transform"
+                  >
+                    <h1
+                      data-gsap="hero-clip"
+                      className="text-4xl sm:text-[2.85rem] xl:text-[3.15rem] font-extrabold tracking-[-0.035em] leading-[1.03] text-white [text-wrap:balance]"
                     >
-                      <button
-                        type="button"
-                        onClick={onCopyEmail}
-                        data-cursor="action"
-                        data-cursor-label={copiedEmail ? 'Copied' : 'Copy'}
-                        data-cursor-tone="periwinkle"
-                        className="liquid-glass-capsule-btn group flex-1 min-w-0 inline-flex items-center justify-between gap-2 px-4 py-3 text-white text-[11px] sm:text-[13px] font-semibold active:scale-[0.98] cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
-                        aria-label={`Copy email address ${profile.email}`}
+                      {hero.greetingPrefix}{' '}
+                      <br />
+                      {profile.name}
+                    </h1>
+
+                    <p
+                      data-gsap="hero-clip"
+                      className="text-sm sm:text-base font-medium text-white/90 tracking-[-0.01em]"
+                    >
+                      {profile.role}
+                    </p>
+                  </div>
+
+                  {/* Bottom Action Row: Solid White Email Copy Pill + Unboxed Circular Stamp */}
+                  <div
+                    ref={bottomParallaxRef}
+                    className="relative z-10 flex items-center justify-between gap-3 pt-2 will-change-transform"
+                  >
+                    <button
+                      type="button"
+                      onClick={onCopyEmail}
+                      data-cursor="action"
+                      data-cursor-label={copiedEmail ? 'Copied' : 'Copy'}
+                      data-cursor-tone="periwinkle"
+                      className="group inline-flex items-center justify-between gap-3 px-4 py-2.5 sm:px-5 sm:py-3 rounded-full bg-white text-[#111111] hover:bg-[#f7f7fb] text-xs sm:text-[13px] font-semibold shadow-[0_12px_26px_rgba(17,17,26,0.16)] transition-all active:scale-[0.98] cursor-pointer min-w-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
+                      aria-label={`Copy email address ${profile.email}`}
+                    >
+                      <span className="truncate">{profile.email}</span>
+                      <span
+                        className="inline-flex items-center justify-center w-7 h-7 rounded-full shrink-0 transition-colors"
+                        style={{ backgroundColor: '#efeffb', color: 'var(--periwinkle)' }}
                       >
-                        <span className="truncate drop-shadow-[0_1px_4px_rgba(0,0,0,0.3)]">
-                          {profile.email}
-                        </span>
-                        <span className="inline-flex items-center justify-center w-6 h-6 rounded-full shrink-0 bg-white/20 text-white border border-white/40">
-                          {copiedEmail ? (
-                            <Check className="w-3.5 h-3.5" aria-hidden="true" />
-                          ) : (
-                            <Copy className="w-3.5 h-3.5" aria-hidden="true" />
-                          )}
-                        </span>
-                        {copiedEmail && (
-                          <span className="sr-only" role="status">
-                            Email copied to clipboard
-                          </span>
+                        {copiedEmail ? (
+                          <Check className="w-3.5 h-3.5" aria-hidden="true" />
+                        ) : (
+                          <Copy className="w-3.5 h-3.5" aria-hidden="true" />
                         )}
-                      </button>
+                      </span>
+                      {copiedEmail && (
+                        <span className="sr-only" role="status">
+                          Email copied to clipboard
+                        </span>
+                      )}
+                    </button>
 
-                      <a
-                        href={`mailto:${profile.email}`}
-                        className="liquid-glass-circle-btn w-11 h-11 sm:w-12 sm:h-12 shrink-0 inline-flex items-center justify-center text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
-                        aria-label={`Send email to ${profile.email}`}
-                        title="Send direct email"
-                      >
-                        <Mail className="w-4 h-4" aria-hidden="true" />
-                      </a>
-
-                      <div className="liquid-glass-circle-btn p-0.5 shrink-0 flex items-center justify-center">
-                        <RotatingStampBadge onRapidTapTrigger={onOpenAdminAccess} />
-                      </div>
+                    <div className="shrink-0 flex items-center justify-center">
+                      <RotatingStampBadge onRapidTapTrigger={onOpenAdminAccess} />
                     </div>
                   </div>
                 </div>
