@@ -20,6 +20,7 @@ import {
 } from '../utils/portfolioLogic';
 import { compressImageFileToDataUrl } from '../utils/cmsUtils';
 import { EDITORIAL_EASE, SMOOTH_SPRING } from '../utils/motionConfig';
+import { resolveImageCandidates } from '../utils/imageUrl';
 import { ResilientImage } from './BentoPrimitives';
 
 interface ArtworkLightboxModalProps {
@@ -77,6 +78,8 @@ export function ArtworkLightboxModal({
 
   const currentDisplayImage =
     allProjectImages[activeGalleryIdx] || project?.imageUrl || '';
+  const resolvedDisplayImage =
+    resolveImageCandidates(currentDisplayImage)[0] || currentDisplayImage;
 
   useEffect(() => {
     if (!project) return;
@@ -420,7 +423,7 @@ export function ArtworkLightboxModal({
               ) : viewMode === 'original-pixels' ? (
                 <div className="lg:col-span-7 bg-[#0E0E11] relative max-h-[74vh] overflow-auto p-4 flex items-start justify-start">
                   <img
-                    src={currentDisplayImage}
+                    src={resolvedDisplayImage}
                     alt={`${project.title} 1:1 original pixel resolution`}
                     onLoad={(e) =>
                       setNativeDims({

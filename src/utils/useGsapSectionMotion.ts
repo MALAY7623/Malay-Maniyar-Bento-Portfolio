@@ -139,7 +139,7 @@ export function useGsapSectionMotion(
               const target = entry.target as HTMLElement;
               const wasActive = activeStateMap.get(target) ?? false;
 
-              if (entry.isIntersecting && entry.intersectionRatio >= 0.04) {
+              if (entry.isIntersecting) {
                 if (!wasActive) {
                   activeStateMap.set(target, true);
                   target.dataset.scrollReveal = 'visible';
@@ -152,7 +152,7 @@ export function useGsapSectionMotion(
                     playSpatialGroup(target);
                   }
                 }
-              } else if (!entry.isIntersecting) {
+              } else {
                 // Element has completely left the viewport (above or below) — reset for next visit
                 if (wasActive) {
                   activeStateMap.set(target, false);
@@ -170,8 +170,8 @@ export function useGsapSectionMotion(
             }
           },
           {
-            threshold: [0, 0.04, 0.12],
-            rootMargin: '0px 0px -2% 0px',
+            threshold: [0, 0.05],
+            rootMargin: '32px 0px 32px 0px',
           },
         );
 

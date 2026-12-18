@@ -95,6 +95,7 @@ export interface SiteConfig {
   retouching: RetouchingConfig;
   designCategories: string[];
   visibleSections: NavSectionId[];
+  deletedDefaultDesignIds?: string[];
 }
 
 export interface UgcReel {
@@ -233,5 +234,26 @@ export interface SectionMetric {
   id: NavSectionId;
   offsetTop: number;
   height?: number;
+}
+
+export interface MediaItem {
+  id: string;
+  kind: 'image' | 'video';
+  title: string;
+  description: string;
+  tags: string[];
+  url: string;
+  storageKey: string;
+  mimeType: string;
+  extension: string;
+  sizeBytes: number;
+  width?: number;
+  height?: number;
+  durationSeconds?: number;
+  originalName: string;
+  usedIn: string[];
+  uploadedByUid: string;
+  uploadedByEmail: string;
+  createdAtMs: number;
 }
 

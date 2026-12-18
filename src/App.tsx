@@ -21,6 +21,7 @@ import {
   subscribeCustomSections,
   subscribeDesignProjects,
   subscribeInquiries,
+  subscribeMediaLibrary,
   subscribeSiteConfig,
   subscribeUgcReels,
 } from './services/portfolioStore';
@@ -29,6 +30,7 @@ import type {
   CustomSection,
   DesignCategory,
   DesignProject,
+  MediaItem,
   NavSectionId,
   ProjectInquiryRecord,
   SiteConfig,
@@ -120,12 +122,18 @@ export default function App() {
   const [cloudCapabilities, setCloudCapabilities] = useState<CapabilityItem[] | null>(null);
   const [customSections, setCustomSections] = useState<CustomSection[]>([]);
   const [inquiries, setInquiries] = useState<ProjectInquiryRecord[]>([]);
+  const [mediaItems, setMediaItems] = useState<MediaItem[]>([]);
 
   const siteConfig = cloudSiteConfig ?? DEFAULT_SITE_CONFIG;
   const ugcReels = cloudReels ?? UGC_REELS;
+  const deletedDefaultDesignIds = useMemo(
+    () => new Set(siteConfig.deletedDefaultDesignIds || []),
+    [siteConfig.deletedDefaultDesignIds],
+  );
   const designProjects = useMemo(
-    () => mergeCloudAndDefaultDesignProjects(cloudDesigns, DESIGN_PROJECTS),
-    [cloudDesigns],
+    () =>
+      mergeCloudAndDefaultDesignProjects(cloudDesigns, DESIGN_PROJECTS, deletedDefaultDesignIds),
+    [cloudDesigns, deletedDefaultDesignIds],
   );
   const capabilities = cloudCapabilities ?? CAPABILITIES;
   const isUsingCloudDefaults = !cloudSiteConfig;
@@ -233,14 +241,19 @@ export default function App() {
     return unsubCustom;
   }, [isAdmin]);
 
-  // 5. Admin-only private inquiries subscription
+  // 5. Admin-only private inquiries & media library subscriptions
   useEffect(() => {
     if (!isAdmin) {
       setInquiries([]);
+      setMediaItems([]);
       return;
     }
     const unsubInquiries = subscribeInquiries(setInquiries);
-    return unsubInquiries;
+    const unsubMedia = subscribeMediaLibrary(setMediaItems);
+    return () => {
+      unsubInquiries();
+      unsubMedia();
+    };
   }, [isAdmin]);
 
   // 6. Apply live Light / Dark Mode & Theme Palette CSS variables across the root document element
@@ -662,6 +675,7 @@ export default function App() {
                   capabilities={capabilities}
                   customSections={customSections}
                   inquiries={inquiries}
+                  mediaItems={mediaItems}
                   onViewLiveSite={() => {
                     setActiveView('portfolio');
                     clearAdminHash();

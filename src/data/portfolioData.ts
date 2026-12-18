@@ -21,7 +21,7 @@ export const DEFAULT_THEME_PALETTE: ThemePalette = {
   lilacBackdrop: '#E8B5F5',
 };
 
-export const FALLBACK_PORTRAIT_URL = '/src/assets/images/malay_portrait_bw_1795170070075.jpg';
+export const FALLBACK_PORTRAIT_URL = '/assets/images/malay_portrait_bw_1795170070075.jpg';
 
 export const DEFAULT_DESIGN_CATEGORIES: string[] = [
   'Brand Identity',
@@ -52,7 +52,7 @@ export const DEFAULT_SITE_CONFIG: SiteConfig = {
     whatsappUrl: 'https://wa.me/918000350039',
     location: 'India · Working Worldwide',
     availability: 'Available for Q2–Q3 brand & UGC collaborations',
-    portraitUrl: 'https://lh3.googleusercontent.com/d/1TNHf881kvCehLJe6yqZWiRTVq7bGSHRv=s0',
+    portraitUrl: FALLBACK_PORTRAIT_URL,
     instagramUrl: 'https://instagram.com',
     behanceUrl: 'https://behance.net',
     gumroadUrl: 'https://gumroad.com',
@@ -79,7 +79,7 @@ export const DEFAULT_SITE_CONFIG: SiteConfig = {
     title: '2026 Creative Showreel — UGC & Visual Direction',
     client: 'Selected Brand Collaborations',
     durationSeconds: 45,
-    thumbnailUrl: '/src/assets/images/showreel_hero_cover_1795169922241.jpg',
+    thumbnailUrl: '/assets/images/showreel_hero_cover_1795169922241.jpg',
     videoUrl: '',
     hookLine: 'Kinetic design systems paired with thumb-stopping short-form storytelling.',
     campaignBrief:
@@ -116,7 +116,7 @@ export const DEFAULT_SITE_CONFIG: SiteConfig = {
     title: 'Editorial Portrait Retouching & Grade',
     subtitle:
       'Drag the handle across the portrait (or use Left/Right arrow keys) to compare the ungraded flat capture against frequency-separated skin retouching, micro-contrast sculpting, and warm-amber split grading.',
-    imageUrl: '/src/assets/images/retouch_editorial_portrait_1795169926979.jpg',
+    imageUrl: '/assets/images/retouch_editorial_portrait_1795169926979.jpg',
     beforeImageUrl: '',
     workflowSummary: 'Skin Texture Preservation · Dodge & Burn · Color Grading',
     toolsSummary: 'Photoshop · AI Studio',
@@ -163,7 +163,7 @@ export const UGC_REELS: UgcReel[] = [
     platform: 'Instagram Reels',
     durationSeconds: 15,
     aspectRatio: '9:16',
-    thumbnailUrl: '/src/assets/images/ugc_app_hook_1795169920625.jpg',
+    thumbnailUrl: '/assets/images/ugc_app_hook_1795169920625.jpg',
     videoUrl: '',
     accentColor: '#B8DCE0',
     hookLine: '“Stop planning your mornings across four scattered apps.”',
@@ -186,7 +186,7 @@ export const UGC_REELS: UgcReel[] = [
     platform: 'Instagram Reels',
     durationSeconds: 24,
     aspectRatio: '9:16',
-    thumbnailUrl: '/src/assets/images/ugc_product_unboxing_1795169920921.jpg',
+    thumbnailUrl: '/assets/images/ugc_product_unboxing_1795169920921.jpg',
     videoUrl: '',
     accentColor: '#FFC966',
     hookLine: 'Tactile ASMR unboxing bathed in natural afternoon shadows.',
@@ -209,7 +209,7 @@ export const UGC_REELS: UgcReel[] = [
     platform: 'YouTube Shorts',
     durationSeconds: 32,
     aspectRatio: '9:16',
-    thumbnailUrl: '/src/assets/images/ugc_lifestyle_story_1795169922403.jpg',
+    thumbnailUrl: '/assets/images/ugc_lifestyle_story_1795169922403.jpg',
     videoUrl: '',
     accentColor: '#8A85E8',
     hookLine: 'City noise out. Architectural calm in.',
@@ -232,7 +232,7 @@ export const UGC_REELS: UgcReel[] = [
     platform: 'YouTube Shorts',
     durationSeconds: 28,
     aspectRatio: '9:16',
-    thumbnailUrl: '/src/assets/images/ugc_tech_review_1795169928439.jpg',
+    thumbnailUrl: '/assets/images/ugc_tech_review_1795169928439.jpg',
     videoUrl: '',
     accentColor: '#B8DCE0',
     hookLine: '3 desk upgrades that quietly doubled my editing speed.',
@@ -255,7 +255,7 @@ export const UGC_REELS: UgcReel[] = [
     platform: 'Ad Creative',
     durationSeconds: 18,
     aspectRatio: '9:16',
-    thumbnailUrl: '/src/assets/images/showreel_hero_cover_1795169922241.jpg',
+    thumbnailUrl: '/assets/images/showreel_hero_cover_1795169922241.jpg',
     videoUrl: '',
     accentColor: '#FFC966',
     hookLine: 'Design-forward motion typography built for paid social feeds.',
@@ -293,7 +293,7 @@ export const DESIGN_PROJECTS: DesignProject[] = [
     category: 'Brand Identity',
     year: '2026',
     client: 'Aura Atelier',
-    imageUrl: '/src/assets/images/design_brand_identity_1795169924996.jpg',
+    imageUrl: '/assets/images/design_brand_identity_1795169924996.jpg',
     status: 'published',
     aspectClass: 'aspect-[4/3]',
     palette: [
@@ -315,7 +315,7 @@ export const DESIGN_PROJECTS: DesignProject[] = [
     category: 'Posters & Campaigns',
     year: '2026',
     client: 'Design Week Showcase',
-    imageUrl: '/src/assets/images/design_poster_campaign_1795169922751.jpg',
+    imageUrl: '/assets/images/design_poster_campaign_1795169922751.jpg',
     status: 'published',
     aspectClass: 'aspect-[3/4]',
     palette: [
@@ -337,7 +337,7 @@ export const DESIGN_PROJECTS: DesignProject[] = [
     category: 'Digital E-Books',
     year: '2025',
     client: 'Studio Monograph Press',
-    imageUrl: '/src/assets/images/design_ebook_spread_1795169955636.jpg',
+    imageUrl: '/assets/images/design_ebook_spread_1795169955636.jpg',
     status: 'published',
     aspectClass: 'aspect-[4/3]',
     palette: [
@@ -359,7 +359,7 @@ export const DESIGN_PROJECTS: DesignProject[] = [
     category: 'AI Visuals & Portraits',
     year: '2026',
     client: 'Editorial Lookbook',
-    imageUrl: '/src/assets/images/retouch_editorial_portrait_1795169926979.jpg',
+    imageUrl: '/assets/images/retouch_editorial_portrait_1795169926979.jpg',
     status: 'published',
     aspectClass: 'aspect-[4/3]',
     palette: [
@@ -381,7 +381,7 @@ export const DESIGN_PROJECTS: DesignProject[] = [
     category: 'Posters & Campaigns',
     year: '2026',
     client: 'Prism Studio',
-    imageUrl: '/src/assets/images/showreel_hero_cover_1795169922241.jpg',
+    imageUrl: '/assets/images/showreel_hero_cover_1795169922241.jpg',
     status: 'published',
     aspectClass: 'aspect-[16/10]',
     palette: [
@@ -403,7 +403,7 @@ export const DESIGN_PROJECTS: DesignProject[] = [
     category: 'Brand Identity',
     year: '2025',
     client: 'Aethel Botanicals',
-    imageUrl: '/src/assets/images/ugc_product_unboxing_1795169920921.jpg',
+    imageUrl: '/assets/images/ugc_product_unboxing_1795169920921.jpg',
     status: 'published',
     aspectClass: 'aspect-[4/3]',
     palette: [
@@ -425,8 +425,8 @@ export const DESIGN_PROJECTS: DesignProject[] = [
     category: 'Editorial & retouch',
     year: '2026',
     client: 'Maison Lumière Editorial',
-    imageUrl: '/src/assets/images/retouch_editorial_portrait_1795169926979.jpg',
-    beforeImageUrl: '/src/assets/images/retouch_editorial_portrait_before.jpg',
+    imageUrl: '/assets/images/retouch_editorial_portrait_1795169926979.jpg',
+    beforeImageUrl: '/assets/images/retouch_editorial_portrait_before.jpg',
     status: 'published',
     aspectClass: 'aspect-[4/3]',
     palette: [
@@ -448,8 +448,8 @@ export const DESIGN_PROJECTS: DesignProject[] = [
     category: 'Editorial & retouch',
     year: '2026',
     client: 'Prism Optics Campaign',
-    imageUrl: '/src/assets/images/showreel_hero_cover_1795169922241.jpg',
-    beforeImageUrl: '/src/assets/images/retouch_lumiere_studio_before.jpg',
+    imageUrl: '/assets/images/showreel_hero_cover_1795169922241.jpg',
+    beforeImageUrl: '/assets/images/retouch_lumiere_studio_before.jpg',
     status: 'published',
     aspectClass: 'aspect-[16/10]',
     palette: [

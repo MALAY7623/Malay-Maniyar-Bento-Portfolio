@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { motion, useReducedMotion, useScroll, useSpring, useTransform } from 'motion/react';
-import { Check, Copy, Play, Upload, Users } from 'lucide-react';
+import { Check, Copy, Mail, Play, Upload, Users } from 'lucide-react';
 import { FALLBACK_PORTRAIT_URL } from '../data/portfolioData';
 import type { DesignCategory, NavSectionId, SiteConfig } from '../types/portfolio';
 import { formatDuration } from '../utils/portfolioLogic';
@@ -336,9 +336,18 @@ export function HeroBento({
                 data-motion-mode="idle"
                 data-cursor="bento"
                 data-cursor-tone="periwinkle"
-                className="relative w-full min-h-[540px] lg:min-h-[610px] rounded-[28px] text-white p-6 sm:p-8 flex flex-col justify-between overflow-hidden shadow-[0_12px_32px_rgba(17,17,17,0.12)] dark:shadow-[0_14px_40px_rgba(0,0,0,0.45)] will-change-transform [transform-style:preserve-3d]"
-                style={{ backgroundColor: 'var(--periwinkle)' }}
+                className="relative w-full min-h-[540px] lg:min-h-[610px] rounded-[32px] text-white p-5 sm:p-6 flex flex-col justify-between overflow-hidden liquid-glass-hero-shell will-change-transform [transform-style:preserve-3d]"
               >
+                {/* Internal Chromatic Refraction Glow inside the Outer Glass Shell */}
+                <div
+                  aria-hidden="true"
+                  className="absolute inset-0 pointer-events-none z-0 opacity-90"
+                  style={{
+                    background:
+                      'radial-gradient(62% 52% at 82% 18%, rgba(255, 134, 96, 0.56) 0%, rgba(244, 152, 168, 0.32) 45%, transparent 78%), radial-gradient(65% 58% at 14% 24%, rgba(124, 212, 232, 0.44) 0%, rgba(139, 130, 246, 0.38) 52%, transparent 82%), radial-gradient(70% 62% at 52% 88%, rgba(255, 128, 92, 0.48) 0%, rgba(118, 108, 238, 0.36) 55%, transparent 85%)',
+                  }}
+                />
+
                 {/* Dynamic Specular Lighting Glare Layer */}
                 <div
                   ref={glareOverlayRef}
@@ -346,45 +355,31 @@ export function HeroBento({
                   className="absolute inset-0 pointer-events-none z-10 mix-blend-soft-light opacity-0"
                 />
 
-                {/* Top-Right Architectural Notched Cutout Corner */}
-                <div
-                  aria-hidden="true"
-                  className="absolute top-0 right-0 w-16 h-16 sm:w-[74px] sm:h-[74px] rounded-bl-[26px] z-20 flex items-center justify-center theme-surface"
-                  style={{ backgroundColor: 'var(--workspace-bg)' }}
-                >
-                  <CornerBracket
-                    className="text-[var(--ink)]/80 translate-x-1 -translate-y-1"
-                    size={20}
-                    strokeWidth={2.3}
-                  />
-                  {/* Inverted smooth inner fillets connecting notch to hero card */}
-                  <svg
-                    className="absolute -left-5 top-0 w-5 h-5 pointer-events-none"
-                    style={{ color: 'var(--workspace-bg)' }}
-                    viewBox="0 0 20 20"
-                    fill="currentColor"
-                  >
-                    <path d="M0 0 H20 V20 A20 20 0 0 0 0 0 Z" />
-                  </svg>
-                  <svg
-                    className="absolute right-0 -bottom-5 w-5 h-5 pointer-events-none"
-                    style={{ color: 'var(--workspace-bg)' }}
-                    viewBox="0 0 20 20"
-                    fill="currentColor"
-                  >
-                    <path d="M0 0 H20 V20 A20 20 0 0 0 0 0 Z" />
-                  </svg>
+                {/* Top Refractive Header Space + Corner Bracket */}
+                <div className="relative z-20 flex items-start justify-between px-1.5 pt-1">
+                  <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-semibold tracking-wide text-white/95 border border-white/45 bg-white/12 backdrop-blur-md shadow-[inset_0_1px_0_rgba(255,255,255,0.65)]">
+                    <span className="w-1.5 h-1.5 rounded-full bg-[#BCE1D3] shadow-[0_0_8px_#BCE1D3]" />
+                    {profile.location}
+                  </span>
+                  <div className="liquid-glass-circle-btn w-10 h-10 flex items-center justify-center text-white/95">
+                    <CornerBracket size={16} strokeWidth={2.2} />
+                  </div>
                 </div>
 
-                {/* Portrait Area + Admin-only Quick Replace Photo Control */}
-                <div className="relative z-10 flex flex-col items-start gap-6 pt-2">
+                {/* Two-Layer Glass-on-Glass Construction (Matching Reference Image):
+                    Circular Portrait Avatar Straddling the Top Edge of the Nested Frosted Glass Plate */}
+                <div className="relative z-20 mt-auto pt-14 sm:pt-16">
+                  {/* Circular Portrait Straddling Top-Left of the Inner Frosted Glass Plate */}
                   <div
                     ref={avatarParallaxRef}
-                    className="relative group/avatar will-change-transform"
+                    className="relative z-30 ml-4 sm:ml-6 -mb-14 sm:-mb-16 w-fit group/avatar will-change-transform"
                   >
                     <div
-                      className="w-40 h-40 sm:w-48 sm:h-48 rounded-full p-1.5 shadow-[0_10px_28px_rgba(17,17,17,0.14)] overflow-hidden ring-4 ring-white/20"
-                      style={{ backgroundColor: 'var(--lilac-backdrop)' }}
+                      className="w-32 h-32 sm:w-36 sm:h-36 rounded-full p-1.5 shadow-[0_16px_36px_rgba(14,12,24,0.34),inset_0_1.5px_1.5px_rgba(255,255,255,0.92)] overflow-hidden border-[1.5px] border-white/75 backdrop-blur-md"
+                      style={{
+                        background:
+                          'linear-gradient(145deg, rgba(255,255,255,0.52) 0%, rgba(226,184,234,0.32) 55%, rgba(255,154,126,0.36) 100%)',
+                      }}
                     >
                       <div
                         className="w-full h-full rounded-full overflow-hidden"
@@ -417,7 +412,7 @@ export function HeroBento({
                           disabled={uploadingPortrait}
                           onClick={() => fileInputRef.current?.click()}
                           title="Replace Photo (Saves to Cloud)"
-                          className="absolute bottom-1 right-1 inline-flex items-center gap-1.5 p-2 sm:px-3 sm:py-1.5 rounded-full bg-white text-[#111111] text-[11px] font-semibold shadow-md transition-all duration-200 cursor-pointer hover:bg-[#121214] hover:text-white disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white sm:opacity-0 sm:group-hover/avatar:opacity-100 focus-visible:opacity-100"
+                          className="absolute bottom-1 right-0 inline-flex items-center gap-1.5 p-2 sm:px-3 sm:py-1.5 rounded-full bg-white text-[#111111] text-[11px] font-semibold shadow-md transition-all duration-200 cursor-pointer hover:bg-[#121214] hover:text-white disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white sm:opacity-0 sm:group-hover/avatar:opacity-100 focus-visible:opacity-100"
                           aria-label="Replace portrait photo"
                         >
                           <Upload className="w-3.5 h-3.5" aria-hidden="true" />
@@ -429,73 +424,94 @@ export function HeroBento({
                     )}
                   </div>
 
-                  {portraitError && (
-                    <p
-                      role="alert"
-                      className="text-xs font-medium text-white bg-black/35 px-3 py-1.5 rounded-xl max-w-xs"
-                    >
-                      {portraitError}
-                    </p>
-                  )}
-
-                  {/* Bold White Stacked Greeting */}
-                  <div
-                    ref={textParallaxRef}
-                    className="space-y-2.5 max-w-md will-change-transform"
-                  >
-                    <h1
-                      data-gsap="hero-clip"
-                      className="text-4xl sm:text-[2.85rem] xl:text-[3.15rem] font-extrabold tracking-[-0.035em] leading-[1.03] text-white [text-wrap:balance]"
-                    >
-                      {hero.greetingPrefix}
-                      <br />
-                      {profile.name}
-                    </h1>
-                    <p
-                      data-gsap="hero-clip"
-                      className="text-base sm:text-lg font-medium text-white/90 tracking-[-0.01em]"
-                    >
-                      {profile.role}
-                    </p>
-                  </div>
-                </div>
-
-                {/* Bottom Utility Row: Clickable Copy Email Pill + Rotating Circular Stamp */}
-                <div
-                  ref={bottomParallaxRef}
-                  className="relative z-10 flex items-end justify-between gap-2.5 pt-8 will-change-transform"
-                >
-                  <button
-                    type="button"
-                    onClick={onCopyEmail}
-                    data-cursor="action"
-                    data-cursor-label={copiedEmail ? 'Copied' : 'Copy'}
-                    data-cursor-tone="periwinkle"
-                    className="group inline-flex items-center gap-2 px-3.5 py-2.5 rounded-full bg-white text-[#111111] text-[11px] sm:text-[13px] font-semibold shadow-[0_6px_18px_rgba(17,17,17,0.12)] hover:bg-[#F7F7F8] active:scale-[0.98] transition-all cursor-pointer max-w-[calc(100%-76px)] sm:max-w-[calc(100%-98px)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
-                    aria-label={`Copy email address ${profile.email}`}
-                  >
-                    <span className="truncate">{profile.email}</span>
-                    <span
-                      className="inline-flex items-center justify-center w-6 h-6 rounded-full shrink-0"
-                      style={{
-                        backgroundColor: 'color-mix(in srgb, var(--periwinkle) 16%, transparent)',
-                        color: 'var(--periwinkle)',
-                      }}
-                    >
-                      {copiedEmail ? (
-                        <Check className="w-3.5 h-3.5" aria-hidden="true" />
-                      ) : (
-                        <Copy className="w-3.5 h-3.5" aria-hidden="true" />
-                      )}
-                    </span>
-                    {copiedEmail && (
-                      <span className="sr-only" role="status">
-                        Email copied to clipboard
-                      </span>
+                  {/* Nested Inner Frosted Glass Plate (.liquid-glass-inner-plate) */}
+                  <div className="liquid-glass-inner-plate rounded-[26px] pt-16 sm:pt-20 px-5 pb-5 sm:px-6 sm:pb-6 flex flex-col justify-between gap-5">
+                    {portraitError && (
+                      <p
+                        role="alert"
+                        className="text-xs font-medium text-white bg-black/45 px-3 py-1.5 rounded-xl max-w-xs border border-white/25"
+                      >
+                        {portraitError}
+                      </p>
                     )}
-                  </button>
 
-                  <RotatingStampBadge onRapidTapTrigger={onOpenAdminAccess} />
+                    {/* Bold White Stacked Greeting & Role inside the Recessed Glass Plate */}
+                    <div
+                      ref={textParallaxRef}
+                      className="space-y-3 max-w-md will-change-transform"
+                    >
+                      <h1
+                        data-gsap="hero-clip"
+                        className="text-3xl sm:text-[2.55rem] xl:text-[2.85rem] font-extrabold tracking-[-0.035em] leading-[1.04] text-white drop-shadow-[0_2px_12px_rgba(0,0,0,0.24)] [text-wrap:balance]"
+                      >
+                        {hero.greetingPrefix}{' '}
+                        <br />
+                        {profile.name}
+                      </h1>
+
+                      {/* Thin Specular Glass Role Descriptors matching the reference card */}
+                      <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                        <p
+                          data-gsap="hero-clip"
+                          className="inline-flex items-center px-3 py-1 rounded-full text-xs sm:text-[13px] font-semibold text-white border border-white/55 bg-white/14 shadow-[inset_0_1px_0_rgba(255,255,255,0.65)] tracking-[-0.01em]"
+                        >
+                          {profile.role}
+                        </p>
+                        <span className="inline-flex items-center px-3 py-1 rounded-full text-[11px] sm:text-xs font-medium text-white/90 border border-white/40 bg-white/10">
+                          {profile.availability}
+                        </span>
+                      </div>
+
+                      <p className="text-xs sm:text-[13.5px] leading-relaxed text-white/90 font-medium pt-0.5">
+                        Brand identity systems, campaign print posters, short-form UGC reels, and tactile editorial retouching.
+                      </p>
+                    </div>
+
+                    {/* Bottom 3-Element Refractive Glass Action Row (Wide Capsule CTA + Direct Mail Circle + Rotating Stamp Circle) */}
+                    <div
+                      ref={bottomParallaxRef}
+                      className="relative z-10 flex items-center justify-between gap-2.5 pt-2 will-change-transform"
+                    >
+                      <button
+                        type="button"
+                        onClick={onCopyEmail}
+                        data-cursor="action"
+                        data-cursor-label={copiedEmail ? 'Copied' : 'Copy'}
+                        data-cursor-tone="periwinkle"
+                        className="liquid-glass-capsule-btn group flex-1 min-w-0 inline-flex items-center justify-between gap-2 px-4 py-3 text-white text-[11px] sm:text-[13px] font-semibold active:scale-[0.98] cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
+                        aria-label={`Copy email address ${profile.email}`}
+                      >
+                        <span className="truncate drop-shadow-[0_1px_4px_rgba(0,0,0,0.3)]">
+                          {profile.email}
+                        </span>
+                        <span className="inline-flex items-center justify-center w-6 h-6 rounded-full shrink-0 bg-white/20 text-white border border-white/40">
+                          {copiedEmail ? (
+                            <Check className="w-3.5 h-3.5" aria-hidden="true" />
+                          ) : (
+                            <Copy className="w-3.5 h-3.5" aria-hidden="true" />
+                          )}
+                        </span>
+                        {copiedEmail && (
+                          <span className="sr-only" role="status">
+                            Email copied to clipboard
+                          </span>
+                        )}
+                      </button>
+
+                      <a
+                        href={`mailto:${profile.email}`}
+                        className="liquid-glass-circle-btn w-11 h-11 sm:w-12 sm:h-12 shrink-0 inline-flex items-center justify-center text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
+                        aria-label={`Send email to ${profile.email}`}
+                        title="Send direct email"
+                      >
+                        <Mail className="w-4 h-4" aria-hidden="true" />
+                      </a>
+
+                      <div className="liquid-glass-circle-btn p-0.5 shrink-0 flex items-center justify-center">
+                        <RotatingStampBadge onRapidTapTrigger={onOpenAdminAccess} />
+                      </div>
+                    </div>
+                  </div>
                 </div>
               </div>
             </div>
@@ -559,8 +575,7 @@ export function HeroBento({
                   data-cursor="media"
                   data-cursor-label="Play"
                   data-cursor-tone="obsidian"
-                  className="group relative w-full min-h-[270px] sm:min-h-[300px] rounded-[26px] overflow-hidden text-left cursor-pointer border border-transparent dark:border-white/[0.1] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--periwinkle)] shadow-[0_8px_24px_rgba(17,17,17,0.08)] dark:shadow-[0_12px_36px_rgba(0,0,0,0.45)]"
-                  style={{ backgroundColor: 'var(--obsidian)' }}
+                  className="group relative w-full min-h-[270px] sm:min-h-[300px] rounded-[28px] overflow-hidden text-left cursor-pointer liquid-glass-tint-obsidian focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--periwinkle)]"
                   aria-label="Play Creative Showreel Video"
                 >
                   <ResilientImage
@@ -583,20 +598,20 @@ export function HeroBento({
                     <CornerBracket size={16} strokeWidth={2.2} />
                   </div>
 
-                  {/* Central Translucent Play Button */}
+                  {/* Central Refractive Glass Play Button */}
                   <div className="absolute inset-0 flex items-center justify-center">
-                    <span className="w-16 h-16 sm:w-[70px] sm:h-[70px] rounded-full bg-black/45 border border-white/45 flex items-center justify-center text-white shadow-[0_10px_30px_rgba(0,0,0,0.32)] transition-transform duration-200 ease-out group-hover:scale-110 group-hover:bg-black/60">
+                    <span className="liquid-glass-circle-btn w-16 h-16 sm:w-[70px] sm:h-[70px] flex items-center justify-center text-white transition-transform duration-200 ease-out group-hover:scale-110">
                       <Play className="w-7 h-7 fill-white translate-x-0.5" aria-hidden="true" />
                     </span>
                   </div>
 
-                  {/* Bottom Clean Editorial Label */}
-                  <div className="absolute bottom-4 left-5 right-5 flex items-end justify-between gap-2 text-white">
+                  {/* Bottom Refractive Frosted Label Bar */}
+                  <div className="absolute bottom-3.5 left-3.5 right-3.5 liquid-glass-inner-plate rounded-[20px] px-4 py-2.5 flex items-end justify-between gap-2 text-white">
                     <div>
                       <p className="text-sm font-bold tracking-tight leading-snug">
                         {hero.showreelLabel}
                       </p>
-                      <p className="text-xs text-white/80">
+                      <p className="text-xs text-white/85">
                         UGC &amp; Art Direction · {formatDuration(showreel.durationSeconds)}
                       </p>
                     </div>
@@ -613,11 +628,10 @@ export function HeroBento({
                     onClick={() => onNavigate('ugc-reels')}
                     data-cursor="tile"
                     data-cursor-tone="mint"
-                    className="group relative w-full min-h-[138px] rounded-[24px] text-[#111111] p-5 sm:p-6 flex flex-col justify-between text-left transition-opacity hover:opacity-95 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#111111]"
-                    style={{ backgroundColor: 'var(--mint)' }}
+                    className="group relative w-full min-h-[138px] rounded-[26px] text-[#111111] p-5 sm:p-6 flex flex-col justify-between text-left transition-all hover:brightness-[1.03] cursor-pointer liquid-glass-tint-mint focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#111111]"
                   >
                     <div className="flex items-start justify-between w-full">
-                      <span className="text-[11px] font-semibold text-[#111111]/70">
+                      <span className="text-[11px] font-semibold text-[#111111]/75">
                         {hero.ugcTileEyebrow}
                       </span>
                       <CornerBracket className="text-[#111111]" size={16} strokeWidth={2.2} />
@@ -626,7 +640,7 @@ export function HeroBento({
                       <h3 className="text-xl sm:text-[22px] font-extrabold tracking-[-0.025em] leading-tight">
                         {hero.ugcTileTitle}
                       </h3>
-                      <p className="text-xs sm:text-[13px] font-medium text-[#111111]/75 mt-1">
+                      <p className="text-xs sm:text-[13px] font-medium text-[#111111]/80 mt-1">
                         {hero.ugcTileSubtitle}
                       </p>
                     </div>
@@ -640,11 +654,10 @@ export function HeroBento({
                     onClick={() => onNavigateDesignCategory('All Projects')}
                     data-cursor="tile"
                     data-cursor-tone="periwinkle"
-                    className="group relative w-full min-h-[138px] rounded-[24px] text-white p-5 sm:p-6 flex flex-col justify-between text-left transition-opacity hover:opacity-95 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#111111]"
-                    style={{ backgroundColor: 'var(--periwinkle)' }}
+                    className="group relative w-full min-h-[138px] rounded-[26px] text-white p-5 sm:p-6 flex flex-col justify-between text-left transition-all hover:brightness-[1.04] cursor-pointer liquid-glass-tint-periwinkle focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#111111]"
                   >
                     <div className="flex items-start justify-between w-full">
-                      <span className="text-[11px] font-semibold text-white/80">
+                      <span className="text-[11px] font-semibold text-white/85">
                         {hero.brandTileEyebrow}
                       </span>
                       <CornerBracket className="text-white" size={16} strokeWidth={2.2} />
@@ -653,7 +666,7 @@ export function HeroBento({
                       <h3 className="text-xl sm:text-[22px] font-extrabold tracking-[-0.025em] leading-tight">
                         {hero.brandTileTitle}
                       </h3>
-                      <p className="text-xs sm:text-[13px] font-medium text-white/85 mt-1">
+                      <p className="text-xs sm:text-[13px] font-medium text-white/90 mt-1">
                         {hero.brandTileSubtitle}
                       </p>
                     </div>
@@ -679,11 +692,10 @@ export function HeroBento({
                   aria-label="Jump to Capabilities"
                   data-cursor="tile"
                   data-cursor-tone="charcoal"
-                  className="group relative w-full min-h-[146px] rounded-[24px] text-white p-5 sm:p-6 flex flex-col justify-between text-left border border-transparent dark:border-white/[0.1] transition-all duration-300 hover:opacity-95 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--periwinkle)]"
-                  style={{ backgroundColor: 'var(--charcoal)' }}
+                  className="group relative w-full min-h-[146px] rounded-[26px] text-white p-5 sm:p-6 flex flex-col justify-between text-left transition-all duration-300 hover:brightness-110 cursor-pointer liquid-glass-tint-charcoal focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--periwinkle)]"
                 >
                   <div className="flex items-start justify-between w-full">
-                    <span className="w-9 h-9 rounded-xl bg-white/12 flex items-center justify-center text-white">
+                    <span className="w-9 h-9 rounded-xl bg-white/14 border border-white/30 flex items-center justify-center text-white">
                       <Users className="w-4 h-4" aria-hidden="true" />
                     </span>
                     <CornerBracket className="text-white/90" size={16} strokeWidth={2.2} />
@@ -692,7 +704,7 @@ export function HeroBento({
                     <h3 className="text-xl font-extrabold tracking-[-0.02em] leading-tight">
                       {hero.clientsTileTitle}
                     </h3>
-                    <p className="text-xs text-white/75 mt-1">{hero.clientsTileSubtitle}</p>
+                    <p className="text-xs text-white/80 mt-1">{hero.clientsTileSubtitle}</p>
                   </div>
                 </button>
               </TiltBentoCard>
@@ -704,23 +716,17 @@ export function HeroBento({
                   onClick={() => onNavigateDesignCategory('AI Visuals & Portraits')}
                   data-cursor="tile"
                   data-cursor-tone="apricot"
-                  className="group relative w-full min-h-[146px] rounded-[24px] overflow-hidden grid grid-cols-12 text-left cursor-pointer border border-transparent dark:border-white/[0.1] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--periwinkle)] shadow-[0_6px_18px_rgba(17,17,17,0.06)] dark:shadow-[0_10px_28px_rgba(0,0,0,0.4)]"
+                  className="group relative w-full min-h-[146px] rounded-[26px] overflow-hidden grid grid-cols-12 text-left cursor-pointer liquid-glass-card focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--periwinkle)]"
                 >
                   {/* Left Obsidian Half with Animated 3D Iridescent Sphere */}
-                  <div
-                    className="col-span-5 min-h-[146px]"
-                    style={{ backgroundColor: 'var(--obsidian)' }}
-                  >
+                  <div className="col-span-5 min-h-[146px] liquid-glass-tint-obsidian !rounded-none !border-0">
                     <IridescentSphere />
                   </div>
 
                   {/* Right Highlight Accent Half */}
-                  <div
-                    className="col-span-7 transition-opacity group-hover:opacity-95 text-[#111111] p-5 sm:p-6 flex flex-col justify-between"
-                    style={{ backgroundColor: 'var(--apricot)' }}
-                  >
+                  <div className="col-span-7 transition-all group-hover:brightness-[1.03] text-[#111111] p-5 sm:p-6 flex flex-col justify-between liquid-glass-tint-apricot !rounded-none !border-0">
                     <div className="flex items-start justify-between w-full">
-                      <span className="text-[11px] font-semibold text-[#111111]/70">
+                      <span className="text-[11px] font-semibold text-[#111111]/75">
                         {hero.aiTileEyebrow}
                       </span>
                       <CornerBracket className="text-[#111111]" size={16} strokeWidth={2.2} />
@@ -729,7 +735,7 @@ export function HeroBento({
                       <h3 className="text-xl sm:text-[22px] font-extrabold tracking-[-0.025em] leading-tight">
                         {hero.aiTileTitle}
                       </h3>
-                      <p className="text-xs sm:text-[13px] font-medium text-[#111111]/75 mt-1">
+                      <p className="text-xs sm:text-[13px] font-medium text-[#111111]/80 mt-1">
                         {hero.aiTileSubtitle}
                       </p>
                     </div>

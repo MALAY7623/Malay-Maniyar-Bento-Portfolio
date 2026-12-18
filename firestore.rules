@@ -28,7 +28,7 @@ service cloud.firestore {
         ]) &&
         request.resource.data.keys().hasOnly([
           'theme', 'profile', 'hero', 'showreel', 'sections', 'retouching',
-          'designCategories', 'visibleSections', 'updatedAt'
+          'designCategories', 'visibleSections', 'deletedDefaultDesignIds', 'updatedAt'
         ]) &&
         request.resource.data.theme is map &&
         request.resource.data.profile is map &&
@@ -39,9 +39,98 @@ service cloud.firestore {
         request.resource.data.retouching.keys().hasOnly([
           'title', 'subtitle', 'imageUrl', 'beforeImageUrl', 'workflowSummary', 'toolsSummary'
         ]) &&
+        (!('deletedDefaultDesignIds' in request.resource.data) || (
+          request.resource.data.deletedDefaultDesignIds is list &&
+          request.resource.data.deletedDefaultDesignIds.size() <= 50
+        )) &&
         request.resource.data.updatedAt == request.time &&
         isAdmin();
       allow delete: if false;
+    }
+
+    match /media_library/{mediaId} {
+      allow get: if isValidId(mediaId) && isAdmin();
+      allow list: if resource.data.kind in ['image', 'video'] && isAdmin();
+      allow create: if isValidId(mediaId) &&
+        request.resource.data.keys().hasAll([
+          'kind', 'title', 'description', 'tags', 'url', 'storageKey', 'mimeType',
+          'extension', 'sizeBytes', 'originalName', 'usedIn', 'uploadedByUid',
+          'uploadedByEmail', 'createdAt'
+        ]) &&
+        request.resource.data.keys().hasOnly([
+          'kind', 'title', 'description', 'tags', 'url', 'storageKey', 'mimeType',
+          'extension', 'sizeBytes', 'width', 'height', 'durationSeconds',
+          'originalName', 'usedIn', 'uploadedByUid', 'uploadedByEmail', 'createdAt'
+        ]) &&
+        request.resource.data.kind in ['image', 'video'] &&
+        request.resource.data.title is string &&
+        request.resource.data.title.size() >= 1 &&
+        request.resource.data.title.size() <= 140 &&
+        request.resource.data.description is string &&
+        request.resource.data.description.size() <= 600 &&
+        request.resource.data.tags is list &&
+        request.resource.data.tags.size() <= 12 &&
+        request.resource.data.url is string &&
+        request.resource.data.url.size() >= 1 &&
+        request.resource.data.url.size() <= 500 &&
+        !request.resource.data.url.matches('^data:.*') &&
+        request.resource.data.storageKey is string &&
+        request.resource.data.storageKey.matches('^[a-zA-Z0-9_\\-]{8,96}\\.(jpg|jpeg|png|webp|gif|mp4|mov|webm)$') &&
+        request.resource.data.mimeType is string &&
+        request.resource.data.mimeType.size() >= 3 &&
+        request.resource.data.mimeType.size() <= 64 &&
+        request.resource.data.extension is string &&
+        request.resource.data.extension.matches('^\\.(jpg|jpeg|png|webp|gif|mp4|mov|webm)$') &&
+        request.resource.data.sizeBytes is int &&
+        request.resource.data.sizeBytes > 0 &&
+        request.resource.data.sizeBytes <= 157286400 &&
+        (!('width' in request.resource.data) || (
+          request.resource.data.width is number && request.resource.data.width >= 0
+        )) &&
+        (!('height' in request.resource.data) || (
+          request.resource.data.height is number && request.resource.data.height >= 0
+        )) &&
+        (!('durationSeconds' in request.resource.data) || (
+          request.resource.data.durationSeconds is number && request.resource.data.durationSeconds >= 0
+        )) &&
+        request.resource.data.originalName is string &&
+        request.resource.data.originalName.size() >= 1 &&
+        request.resource.data.originalName.size() <= 200 &&
+        request.resource.data.usedIn is list &&
+        request.resource.data.usedIn.size() <= 20 &&
+        request.resource.data.uploadedByUid == request.auth.uid &&
+        request.resource.data.uploadedByEmail is string &&
+        request.resource.data.uploadedByEmail.size() >= 5 &&
+        request.resource.data.uploadedByEmail.size() <= 180 &&
+        request.resource.data.createdAt == request.time &&
+        isAdmin();
+      allow update: if isValidId(mediaId) &&
+        request.resource.data.keys().hasOnly([
+          'kind', 'title', 'description', 'tags', 'url', 'storageKey', 'mimeType',
+          'extension', 'sizeBytes', 'width', 'height', 'durationSeconds',
+          'originalName', 'usedIn', 'uploadedByUid', 'uploadedByEmail', 'createdAt'
+        ]) &&
+        request.resource.data.kind == resource.data.kind &&
+        request.resource.data.url == resource.data.url &&
+        request.resource.data.storageKey == resource.data.storageKey &&
+        request.resource.data.mimeType == resource.data.mimeType &&
+        request.resource.data.extension == resource.data.extension &&
+        request.resource.data.sizeBytes == resource.data.sizeBytes &&
+        request.resource.data.originalName == resource.data.originalName &&
+        request.resource.data.uploadedByUid == resource.data.uploadedByUid &&
+        request.resource.data.uploadedByEmail == resource.data.uploadedByEmail &&
+        request.resource.data.createdAt == resource.data.createdAt &&
+        request.resource.data.title is string &&
+        request.resource.data.title.size() >= 1 &&
+        request.resource.data.title.size() <= 140 &&
+        request.resource.data.description is string &&
+        request.resource.data.description.size() <= 600 &&
+        request.resource.data.tags is list &&
+        request.resource.data.tags.size() <= 12 &&
+        request.resource.data.usedIn is list &&
+        request.resource.data.usedIn.size() <= 20 &&
+        isAdmin();
+      allow delete: if isValidId(mediaId) && isAdmin();
     }
 
     match /ugc_reels/{reelId} {

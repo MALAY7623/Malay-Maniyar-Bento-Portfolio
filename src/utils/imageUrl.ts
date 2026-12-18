@@ -112,15 +112,15 @@ export function resolveImageCandidates(rawUrl: string, fallbackUrl?: string): st
   const pushLocalAssetVariants = (url: string) => {
     const clean = normalizeImageUrl(url);
     if (!clean) return;
-    const srcMatch = clean.match(/^\/src\/assets\/images\/(.+)$/);
+    const srcMatch = clean.match(/^(?:\/|\.?\/)?(?:src|public)\/assets\/images\/(.+)$/);
     if (srcMatch?.[1]) {
       pushUnique(`/assets/images/${srcMatch[1]}`);
-      pushUnique(clean);
+      pushUnique(`/src/assets/images/${srcMatch[1]}`);
       return;
     }
-    const pubMatch = clean.match(/^\/assets\/images\/(.+)$/);
+    const pubMatch = clean.match(/^(?:\/|\.?\/)?assets\/images\/(.+)$/);
     if (pubMatch?.[1]) {
-      pushUnique(clean);
+      pushUnique(`/assets/images/${pubMatch[1]}`);
       pushUnique(`/src/assets/images/${pubMatch[1]}`);
       return;
     }

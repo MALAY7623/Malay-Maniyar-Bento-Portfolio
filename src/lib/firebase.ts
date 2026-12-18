@@ -5,6 +5,7 @@ import {
   EmailAuthProvider,
   getAuth,
   GoogleAuthProvider,
+  onAuthStateChanged,
   sendEmailVerification,
   sendPasswordResetEmail,
   setPersistence,
@@ -23,6 +24,9 @@ import {
 
 const env = import.meta.env;
 
+const FALLBACK_FIRESTORE_DB_ID = 'ai-studio-malaymaniyarbent-06667054-7cf9-48fb-b040-61d7faea9dfe';
+const bundledDbId = (firebaseConfigJson as { firestoreDatabaseId?: string }).firestoreDatabaseId;
+
 const firebaseConfig = {
   ...firebaseConfigJson,
   apiKey: env.VITE_FIREBASE_API_KEY || firebaseConfigJson.apiKey,
@@ -33,7 +37,7 @@ const firebaseConfig = {
     env.VITE_FIREBASE_MESSAGING_SENDER_ID || firebaseConfigJson.messagingSenderId,
   appId: env.VITE_FIREBASE_APP_ID || firebaseConfigJson.appId,
   firestoreDatabaseId:
-    env.VITE_FIREBASE_DATABASE_ID || firebaseConfigJson.firestoreDatabaseId,
+    env.VITE_FIREBASE_DATABASE_ID || bundledDbId || FALLBACK_FIRESTORE_DB_ID,
 };
 
 export const PRIMARY_ADMIN_ID = env.VITE_ADMIN_ID || DEFAULT_ADMIN_ID;
@@ -55,9 +59,20 @@ const app = initializeApp(firebaseConfig);
 export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
 export const auth = getAuth(app);
 
+export const WORKSPACE_SCOPES = ['https://www.googleapis.com/auth/drive.readonly'] as const;
+
+// Store Workspace OAuth access token strictly in memory (never in localStorage/sessionStorage)
+let cachedDriveAccessToken: string | null = null;
+
 // Explicitly configure persistent local browser auth session for Email/Password & Google
 void setPersistence(auth, browserLocalPersistence).catch((error) => {
   console.warn('[Auth] Failed to configure browserLocalPersistence:', getFirebaseErrorCode(error));
+});
+
+onAuthStateChanged(auth, (user) => {
+  if (!user) {
+    cachedDriveAccessToken = null;
+  }
 });
 
 export enum OperationType {
@@ -552,8 +567,84 @@ export async function signInWithGoogleAdminFallback(): Promise<AdminAuthResult> 
   }
 }
 
+export async function getAdminIdToken(forceRefresh = false): Promise<string | null> {
+  const current = auth.currentUser;
+  if (!current) return null;
+  try {
+    const ok = await ensureFreshAdminToken(forceRefresh);
+    if (!ok) return null;
+    return await current.getIdToken(false);
+  } catch {
+    return null;
+  }
+}
+
+export function getDriveAccessToken(): string | null {
+  return cachedDriveAccessToken;
+}
+
+export function clearDriveAccessToken(): void {
+  cachedDriveAccessToken = null;
+}
+
+/**
+ * Authorizes read-only Google Drive access via popup so the admin can preview
+ * and inspect private/shared Drive media files. Token lives strictly in memory.
+ */
+export async function connectGoogleDriveAccess(): Promise<{
+  ok: boolean;
+  accessToken?: string;
+  user?: User;
+  reason?: string;
+}> {
+  const provider = new GoogleAuthProvider();
+  for (const scope of WORKSPACE_SCOPES) {
+    provider.addScope(scope);
+  }
+  provider.setCustomParameters({ prompt: 'consent select_account' });
+  try {
+    const result = await signInWithPopup(auth, provider);
+    const user = result.user;
+    if (!isAuthorizedAdminUser(user)) {
+      await signOut(auth);
+      cachedDriveAccessToken = null;
+      return {
+        ok: false,
+        reason: `Access denied. Sign in with the studio owner account (${PRIMARY_ADMIN_EMAIL}).`,
+      };
+    }
+    const credential = GoogleAuthProvider.credentialFromResult(result);
+    if (!credential?.accessToken) {
+      return {
+        ok: false,
+        reason: 'Google Drive permission was not granted. Please allow read-only Drive access to preview private files.',
+      };
+    }
+    cachedDriveAccessToken = credential.accessToken;
+    await ensureFreshAdminToken(true);
+    return {
+      ok: true,
+      accessToken: cachedDriveAccessToken,
+      user,
+    };
+  } catch (error) {
+    const code = getFirebaseErrorCode(error);
+    if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
+      return { ok: false, reason: 'Google Drive connection popup was closed before completing.' };
+    }
+    if (code === 'auth/popup-blocked') {
+      return { ok: false, reason: 'Popup was blocked by your browser. Allow popups and try again.' };
+    }
+    return {
+      ok: false,
+      reason: error instanceof Error ? error.message : 'Unable to connect Google Drive right now.',
+    };
+  }
+}
+
 export async function signOutAdmin(): Promise<void> {
   logAuthEvent('info', 'signout', { uid: auth.currentUser?.uid ?? null });
+  cachedDriveAccessToken = null;
   await signOut(auth);
 }
 

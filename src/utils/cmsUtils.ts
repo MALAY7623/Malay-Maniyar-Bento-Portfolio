@@ -12,6 +12,7 @@ import type {
   CustomSectionPlacement,
   DesignAspectClass,
   DesignProject,
+  MediaItem,
   NavSectionId,
   SiteConfig,
   ThemePalette,
@@ -19,6 +20,7 @@ import type {
   UgcReel,
 } from '../types/portfolio';
 import { normalizeImageUrl } from './imageUrl';
+import { isSafeMediaPlaybackUrl, isValidMediaStorageKey } from './mediaValidation';
 
 const HEX_COLOR_RE = /^#[0-9A-Fa-f]{6}$/;
 
@@ -235,6 +237,13 @@ export function sanitizeSiteConfig(raw: Partial<SiteConfig>): SiteConfig {
     },
     designCategories: sanitizeDesignCategories(raw.designCategories),
     visibleSections: sanitizeVisibleSections(raw.visibleSections),
+    deletedDefaultDesignIds: (Array.isArray(raw.deletedDefaultDesignIds)
+      ? raw.deletedDefaultDesignIds
+      : []
+    )
+      .map((id) => truncateString(id, 128))
+      .filter((id) => /^[a-zA-Z0-9_-]+$/.test(id))
+      .slice(0, 50),
   };
 }
 
@@ -242,6 +251,8 @@ export function sanitizeUgcReelPayload(reel: Omit<UgcReel, 'id'>, sortOrder = 0)
   const validPlatforms: UgcPlatform[] = ['Instagram Reels', 'YouTube Shorts', 'Ad Creative'];
   const platform = validPlatforms.includes(reel.platform) ? reel.platform : 'Instagram Reels';
   const duration = Number(reel.durationSeconds);
+  const rawVideoUrl = truncateString(reel.videoUrl || '', 2000);
+  const safeVideoUrl = rawVideoUrl && isSafeMediaPlaybackUrl(rawVideoUrl) ? rawVideoUrl : '';
 
   return {
     title: truncateString(reel.title, 140) || 'Untitled Reel',
@@ -252,7 +263,7 @@ export function sanitizeUgcReelPayload(reel: Omit<UgcReel, 'id'>, sortOrder = 0)
     thumbnailUrl:
       normalizeImageUrl(truncateString(reel.thumbnailUrl, 260000)) ||
       '/src/assets/images/ugc_app_hook_1795169920625.jpg',
-    videoUrl: truncateString(reel.videoUrl || '', 2000),
+    videoUrl: safeVideoUrl,
     accentColor: normalizeHexColor(reel.accentColor, '#8A85E8'),
     hookLine: truncateString(reel.hookLine, 240),
     campaignBrief: truncateString(reel.campaignBrief, 1200),
@@ -533,7 +544,7 @@ export function compressImageFileToDataUrl(
 
         reject(
           new Error(
-            'Image is still too large after optimization. Please try a smaller photo or paste a direct image/Google Drive link for unlimited original resolution.',
+            'Image is still too large after optimization. Please try a smaller photo or upload directly via Device Upload.',
           ),
         );
       };
@@ -541,5 +552,76 @@ export function compressImageFileToDataUrl(
     };
     reader.readAsDataURL(file);
   });
+}
+
+export function sanitizeMediaItemPayload(
+  item: Omit<MediaItem, 'id' | 'createdAtMs'>,
+) {
+  const cleanUrl = truncateString(item.url, 500);
+  const safeUrl =
+    cleanUrl && !cleanUrl.toLowerCase().startsWith('data:') && isSafeMediaPlaybackUrl(cleanUrl)
+      ? cleanUrl
+      : '/api/media/file/invalid.jpg';
+
+  const cleanKey = truncateString(item.storageKey, 104);
+  const safeKey = isValidMediaStorageKey(cleanKey) ? cleanKey : 'media-item-unknown.jpg';
+
+  const extRaw = truncateString(item.extension, 8).toLowerCase();
+  const safeExt = /^\.(jpg|jpeg|png|webp|gif|mp4|mov|webm)$/.test(extRaw) ? extRaw : '.jpg';
+
+  const payload: {
+    kind: 'image' | 'video';
+    title: string;
+    description: string;
+    tags: string[];
+    url: string;
+    storageKey: string;
+    mimeType: string;
+    extension: string;
+    sizeBytes: number;
+    width?: number;
+    height?: number;
+    durationSeconds?: number;
+    originalName: string;
+    usedIn: string[];
+    uploadedByUid: string;
+    uploadedByEmail: string;
+  } = {
+    kind: item.kind === 'video' ? 'video' : 'image',
+    title: truncateString(item.title, 140) || 'Uploaded Media',
+    description: truncateString(item.description, 600),
+    tags: (Array.isArray(item.tags) ? item.tags : [])
+      .map((t) => truncateString(t, 40))
+      .filter(Boolean)
+      .slice(0, 12),
+    url: safeUrl,
+    storageKey: safeKey,
+    mimeType: truncateString(item.mimeType, 64) || 'application/octet-stream',
+    extension: safeExt,
+    sizeBytes: Math.max(1, Math.min(157286400, Math.round(Number(item.sizeBytes) || 1))),
+    originalName: truncateString(item.originalName, 200) || safeKey,
+    usedIn: (Array.isArray(item.usedIn) ? item.usedIn : [])
+      .map((u) => truncateString(u, 80))
+      .filter(Boolean)
+      .slice(0, 20),
+    uploadedByUid: truncateString(item.uploadedByUid, 128),
+    uploadedByEmail: truncateString(item.uploadedByEmail, 180),
+  };
+
+  if (typeof item.width === 'number' && Number.isFinite(item.width) && item.width > 0) {
+    payload.width = Math.round(item.width);
+  }
+  if (typeof item.height === 'number' && Number.isFinite(item.height) && item.height > 0) {
+    payload.height = Math.round(item.height);
+  }
+  if (
+    typeof item.durationSeconds === 'number' &&
+    Number.isFinite(item.durationSeconds) &&
+    item.durationSeconds > 0
+  ) {
+    payload.durationSeconds = Number(item.durationSeconds.toFixed(2));
+  }
+
+  return payload;
 }
 

@@ -217,6 +217,9 @@ export function ResilientImage({
   onDimensionsLoaded,
 }: ResilientImageProps) {
   const imgRef = useRef<HTMLImageElement>(null);
+  const onDimensionsLoadedRef = useRef(onDimensionsLoaded);
+  onDimensionsLoadedRef.current = onDimensionsLoaded;
+
   const candidates = useMemo(() => resolveImageCandidates(src, fallbackSrc), [src, fallbackSrc]);
   const [candidateIndex, setCandidateIndex] = useState(0);
   const [hasError, setHasError] = useState(false);
@@ -235,8 +238,8 @@ export function ResilientImage({
       setIsLoaded(true);
       setShowPlaceholder(false);
       const img = imgRef.current;
-      if (img && img.complete && img.naturalWidth > 0 && onDimensionsLoaded) {
-        onDimensionsLoaded({ width: img.naturalWidth, height: img.naturalHeight });
+      if (img && img.complete && img.naturalWidth > 0 && onDimensionsLoadedRef.current) {
+        onDimensionsLoadedRef.current({ width: img.naturalWidth, height: img.naturalHeight });
       }
       return;
     }
@@ -245,29 +248,29 @@ export function ResilientImage({
     if (img && img.complete && img.naturalWidth > 0) {
       setIsLoaded(true);
       setShowPlaceholder(false);
-      if (onDimensionsLoaded) {
-        onDimensionsLoaded({ width: img.naturalWidth, height: img.naturalHeight });
+      if (onDimensionsLoadedRef.current) {
+        onDimensionsLoadedRef.current({ width: img.naturalWidth, height: img.naturalHeight });
       }
       return;
     }
 
     setIsLoaded(false);
     setShowPlaceholder(true);
-  }, [activeSrc, blurPlaceholder, onDimensionsLoaded]);
+  }, [activeSrc, blurPlaceholder]);
 
   useEffect(() => {
     if (!blurPlaceholder || !isLoaded || !showPlaceholder) return;
     const timer = window.setTimeout(() => {
       setShowPlaceholder(false);
-    }, 520);
+    }, 320);
     return () => window.clearTimeout(timer);
   }, [blurPlaceholder, isLoaded, showPlaceholder]);
 
   const handleImageLoad = (e: React.SyntheticEvent<HTMLImageElement>) => {
     setIsLoaded(true);
     const target = e.currentTarget;
-    if (target.naturalWidth > 0 && onDimensionsLoaded) {
-      onDimensionsLoaded({ width: target.naturalWidth, height: target.naturalHeight });
+    if (target.naturalWidth > 0 && onDimensionsLoadedRef.current) {
+      onDimensionsLoadedRef.current({ width: target.naturalWidth, height: target.naturalHeight });
     }
   };
 

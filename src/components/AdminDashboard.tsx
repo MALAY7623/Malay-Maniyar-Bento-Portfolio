@@ -1,12 +1,16 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowDown,
   ArrowUp,
   Check,
+  CheckSquare,
   CloudUpload,
+  CopyPlus,
+  Download,
   Eye,
   EyeOff,
   Film,
+  FolderUp,
   Image as ImageIcon,
   Inbox,
   LayoutGrid,
@@ -14,9 +18,11 @@ import {
   LogOut,
   Mail,
   Palette,
+  Pencil,
   Plus,
   RotateCcw,
   Save,
+  Search,
   Sparkles,
   Trash2,
   Type,
@@ -26,15 +32,25 @@ import {
   DEFAULT_DESIGN_CATEGORIES,
   DEFAULT_THEME_PALETTE,
   DEFAULT_VISIBLE_SECTIONS,
+  DESIGN_PROJECTS,
   FALLBACK_PORTRAIT_URL,
 } from '../data/portfolioData';
 import { ResilientImage } from './BentoPrimitives';
+import { ConfirmActionModal } from './admin/ConfirmActionModal';
+import { DeviceMediaUploadField } from './admin/DeviceMediaUploadField';
+import { MediaLibraryTab } from './admin/MediaLibraryTab';
 import {
+  batchDeleteDesignProjects,
+  batchMarkInquiriesStatus,
+  batchSaveCapabilities,
+  batchSaveDesignProjects,
+  batchSaveUgcReels,
   deleteCapability,
   deleteCustomSection,
   deleteDesignProject,
   deleteInquiry,
   deleteUgcReel,
+  importPortfolioBackupToCloud,
   saveCapability,
   saveCustomSection,
   saveDesignProject,
@@ -42,6 +58,7 @@ import {
   saveUgcReel,
   seedDefaultPortfolioToCloud,
   updateInquiryStatus,
+  uploadDeviceMediaFileToServer,
 } from '../services/portfolioStore';
 import type {
   CapabilityItem,
@@ -53,6 +70,7 @@ import type {
   DesignAspectClass,
   DesignProject,
   InquiryStatus,
+  MediaItem,
   NavSectionId,
   ProjectInquiryRecord,
   SiteConfig,
@@ -61,10 +79,19 @@ import type {
   UgcReel,
 } from '../types/portfolio';
 import {
-  compressImageFileToDataUrl,
   sanitizeDesignCategories,
   sanitizeVisibleSections,
 } from '../utils/cmsUtils';
+import {
+  buildPortfolioBackupPayload,
+  duplicateCapability,
+  duplicateCustomSection,
+  duplicateDesignProject,
+  duplicateUgcReel,
+  moveOrderedItem,
+  parsePortfolioBackupPayload,
+  renameCategoryAcrossProjects,
+} from '../utils/adminContentLogic';
 import {
   hasCompleteBeforeAfterPair,
   isEditorialRetouchCategory,
@@ -80,11 +107,12 @@ import {
   type AiSuggestionSource,
   type DesignAiFieldKey,
 } from '../utils/aiAutoFillLogic';
-import { normalizeImageUrl } from '../utils/imageUrl';
+import { DEVICE_IMAGE_ACCEPT, validateDeviceMediaFile } from '../utils/mediaValidation';
 
 type AdminTab =
   | 'palette'
   | 'content'
+  | 'media'
   | 'new-sections'
   | 'ugc'
   | 'design'
@@ -100,8 +128,18 @@ interface AdminDashboardProps {
   capabilities: CapabilityItem[];
   customSections: CustomSection[];
   inquiries: ProjectInquiryRecord[];
+  mediaItems?: MediaItem[];
   onViewLiveSite: () => void;
   onSignOut: () => void;
+}
+
+interface PendingConfirmState {
+  title: string;
+  description: string;
+  details?: string[];
+  confirmLabel: string;
+  variant?: 'danger' | 'primary';
+  action: () => Promise<void>;
 }
 
 const PALETTE_FIELDS: { key: keyof ThemePalette; label: string; hint: string }[] = [
@@ -208,120 +246,7 @@ const EMPTY_CAPABILITY: Omit<CapabilityItem, 'id'> = {
   sortOrder: 0,
 };
 
-function ImageField({
-  label,
-  value,
-  onChange,
-  onNotify,
-  onImageUploaded,
-  maxWidth = 3840,
-  circular = false,
-  fallbackSrc,
-  allowClear = false,
-}: {
-  label: string;
-  value: string;
-  onChange: (next: string) => void;
-  onNotify: (msg: string, isError?: boolean) => void;
-  onImageUploaded?: (dataUrl: string) => void;
-  maxWidth?: number;
-  circular?: boolean;
-  fallbackSrc?: string;
-  allowClear?: boolean;
-}) {
-  const [uploading, setUploading] = useState(false);
-  const [dimensions, setDimensions] = useState<{ width: number; height: number } | null>(null);
 
-  const handleFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    setUploading(true);
-    try {
-      const dataUrl = await compressImageFileToDataUrl(file, maxWidth, 0.92);
-      onChange(dataUrl);
-      onNotify('Original-resolution image processed and ready to save.');
-      onImageUploaded?.(dataUrl);
-    } catch (err) {
-      onNotify(err instanceof Error ? err.message : 'Image upload failed.', true);
-    } finally {
-      setUploading(false);
-      e.target.value = '';
-    }
-  };
-
-  const handleUrlBlur = () => {
-    const normalized = normalizeImageUrl(value);
-    if (normalized && normalized !== value) {
-      onChange(normalized);
-      onNotify('Google Drive or image link normalized for original-resolution display.');
-    }
-  };
-
-  return (
-    <div className="space-y-2">
-      <div className="flex items-center justify-between gap-2">
-        <label className="block text-xs font-bold text-[#111111]">{label}</label>
-        {dimensions && value && (
-          <span className="text-[10px] font-mono text-[#66666D]">
-            {dimensions.width} × {dimensions.height} px
-          </span>
-        )}
-      </div>
-      <div className="flex flex-col sm:flex-row gap-2.5">
-        <input
-          type="text"
-          value={value}
-          onChange={(e) => onChange(e.target.value)}
-          onBlur={handleUrlBlur}
-          placeholder="Paste image URL, Google Drive share link, or upload original file"
-          className="flex-1 min-w-0 px-3.5 py-2.5 rounded-xl bg-white border border-black/12 text-xs text-[#111111] focus:outline-none focus:ring-2 focus:ring-[var(--periwinkle)]"
-        />
-        <div className="flex items-center gap-1.5 shrink-0">
-          <label className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-[#ECECEE] hover:bg-[#111111] hover:text-white text-xs font-bold text-[#111111] transition-colors cursor-pointer whitespace-nowrap">
-            <Upload className="w-3.5 h-3.5" aria-hidden="true" />
-            <span>{uploading ? 'Processing...' : 'Upload Image'}</span>
-            <input type="file" accept="image/*" onChange={handleFile} className="sr-only" />
-          </label>
-          {allowClear && value && (
-            <button
-              type="button"
-              onClick={() => {
-                onChange('');
-                setDimensions(null);
-              }}
-              className="px-2.5 py-2.5 rounded-xl bg-[#FFF2F2] hover:bg-[#C52929] text-[#C52929] hover:text-white text-xs font-bold transition-colors cursor-pointer"
-              title="Clear image"
-            >
-              Clear
-            </button>
-          )}
-        </div>
-      </div>
-      {value && (
-        <div
-          className={
-            circular
-              ? 'w-20 h-20 rounded-full overflow-hidden border border-black/10 bg-[var(--lilac-backdrop)]'
-              : 'max-w-[180px] rounded-xl overflow-hidden border border-black/10 bg-[#121214]'
-          }
-        >
-          <ResilientImage
-            src={value}
-            fallbackSrc={fallbackSrc}
-            alt={label}
-            className={
-              circular
-                ? 'w-full h-full object-cover object-top'
-                : 'w-full h-auto max-h-28 object-contain block'
-            }
-            fallbackTitle={label}
-            onDimensionsLoaded={setDimensions}
-          />
-        </div>
-      )}
-    </div>
-  );
-}
 
 function AdminBeforeAfterPreview({
   afterSrc,
@@ -524,6 +449,7 @@ export function AdminDashboard({
   capabilities,
   customSections,
   inquiries,
+  mediaItems = [],
   onViewLiveSite,
   onSignOut,
 }: AdminDashboardProps) {
@@ -531,6 +457,9 @@ export function AdminDashboard({
   const [draftConfig, setDraftConfig] = useState<SiteConfig>(siteConfig);
   const [saving, setSaving] = useState(false);
   const [toast, setToast] = useState<{ text: string; isError?: boolean } | null>(null);
+  const [pendingConfirm, setPendingConfirm] = useState<PendingConfirmState | null>(null);
+  const [confirmBusy, setConfirmBusy] = useState(false);
+  const backupFileInputRef = useRef<HTMLInputElement>(null);
 
   // AI Auto-Fill State
   const [aiLoadingKind, setAiLoadingKind] = useState<'design' | 'ugc' | 'section' | null>(null);
@@ -549,6 +478,8 @@ export function AdminDashboard({
 
   // Design Category Manager State
   const [newCategoryInput, setNewCategoryInput] = useState('');
+  const [renamingCategory, setRenamingCategory] = useState<string | null>(null);
+  const [renameCategoryValue, setRenameCategoryValue] = useState('');
 
   // Structured New Content Builder State
   const [editingSectionId, setEditingSectionId] = useState<string | null>(null);
@@ -563,14 +494,21 @@ export function AdminDashboard({
   const [designDraft, setDesignDraft] = useState<Omit<DesignProject, 'id'>>(EMPTY_DESIGN_PROJECT);
   const [adminDesignCategoryFilter, setAdminDesignCategoryFilter] =
     useState<string>('All Categories');
-  const [confirmDeleteDesignId, setConfirmDeleteDesignId] = useState<string | null>(null);
-  const [confirmRemoveCategory, setConfirmRemoveCategory] = useState<string | null>(null);
+  const [adminDesignStatusFilter, setAdminDesignStatusFilter] = useState<
+    'all' | 'published' | 'draft'
+  >('all');
+  const [adminDesignSearch, setAdminDesignSearch] = useState('');
+  const [selectedDesignIds, setSelectedDesignIds] = useState<string[]>([]);
   const [showDesignLivePreview, setShowDesignLivePreview] = useState<boolean>(false);
   const [uploadingGalleryIdx, setUploadingGalleryIdx] = useState<number | 'new' | null>(null);
 
   // Capability Editor State
   const [editingCapId, setEditingCapId] = useState<string | null>(null);
   const [capDraft, setCapDraft] = useState<Omit<CapabilityItem, 'id'>>(EMPTY_CAPABILITY);
+
+  // Inquiries Filter State
+  const [inquirySearch, setInquirySearch] = useState('');
+  const [inquiryStatusFilter, setInquiryStatusFilter] = useState<'all' | InquiryStatus>('all');
 
   useEffect(() => {
     setDraftConfig(siteConfig);
@@ -907,12 +845,66 @@ export function AdminDashboard({
     await persistDesignCategories(next, `Category "${categoryToRemove}" removed.`);
   };
 
+  const requestRemoveDesignCategory = (categoryToRemove: string) => {
+    const affectedCount = designProjects.filter(
+      (p) => p.category.trim().toLowerCase() === categoryToRemove.trim().toLowerCase(),
+    ).length;
+    setPendingConfirm({
+      title: `Remove "${categoryToRemove}" Category`,
+      description:
+        affectedCount > 0
+          ? `${affectedCount} existing ${affectedCount === 1 ? 'project still uses' : 'projects still use'} this category. Removing this filter tab will hide the tab from visitors while keeping the project records intact.`
+          : `Remove "${categoryToRemove}" from the Design Work gallery filter bar?`,
+      confirmLabel: 'Remove Category',
+      variant: 'danger',
+      action: () => handleRemoveDesignCategory(categoryToRemove),
+    });
+  };
+
+  const handleRenameDesignCategory = async (oldName: string) => {
+    const result = renameCategoryAcrossProjects(
+      activeCategories,
+      designProjects,
+      oldName,
+      renameCategoryValue,
+    );
+    if (!result.ok) {
+      notify(result.error || 'Could not rename category.', true);
+      return;
+    }
+    const nextConfig: SiteConfig = { ...draftConfig, designCategories: result.nextCategories };
+    setSaving(true);
+    try {
+      await saveSiteConfig(nextConfig);
+      if (result.affectedProjects.length > 0) {
+        await batchSaveDesignProjects(result.affectedProjects);
+      }
+      setDraftConfig(nextConfig);
+      if (
+        designDraft.category.trim().toLowerCase() === oldName.trim().toLowerCase()
+      ) {
+        setDesignDraft((prev) => ({ ...prev, category: renameCategoryValue.trim() }));
+      }
+      setRenamingCategory(null);
+      setRenameCategoryValue('');
+      notify(
+        `Renamed category to "${renameCategoryValue.trim()}"${
+          result.affectedProjects.length > 0
+            ? ` and migrated ${result.affectedProjects.length} project(s).`
+            : '.'
+        }`,
+      );
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Failed to rename category.', true);
+    } finally {
+      setSaving(false);
+    }
+  };
+
   const handleMoveDesignCategory = async (index: number, direction: -1 | 1) => {
     const targetIndex = index + direction;
     if (targetIndex < 0 || targetIndex >= activeCategories.length) return;
-    const next = [...activeCategories];
-    const [moved] = next.splice(index, 1);
-    next.splice(targetIndex, 0, moved);
+    const next = moveOrderedItem(activeCategories, index, direction);
     await persistDesignCategories(next, `Design gallery category order updated.`);
   };
 
@@ -958,9 +950,7 @@ export function AdminDashboard({
     if (index === 0) return; // 'about' stays at index 0
     const targetIndex = index + direction;
     if (targetIndex < 1 || targetIndex >= activeVisibleSections.length) return;
-    const next = [...activeVisibleSections];
-    const [moved] = next.splice(index, 1);
-    next.splice(targetIndex, 0, moved);
+    const next = moveOrderedItem(activeVisibleSections, index, direction);
     await persistVisibleSections(next, 'Core portfolio section order updated live.');
   };
 
@@ -973,6 +963,75 @@ export function AdminDashboard({
       notify(err instanceof Error ? err.message : 'Failed to sync defaults.', true);
     } finally {
       setSaving(false);
+    }
+  };
+
+  const requestSeedCloud = () => {
+    setPendingConfirm({
+      title: isUsingCloudDefaults ? 'Sync Defaults to Cloud' : 'Restore Default Portfolio Content',
+      description:
+        'Write the default theme palette, hero copy, reels, projects, and capabilities into Firestore? Existing records with matching IDs will be reset to their defaults.',
+      confirmLabel: isUsingCloudDefaults ? 'Sync Defaults' : 'Restore Defaults',
+      variant: 'primary',
+      action: handleSeedCloud,
+    });
+  };
+
+  const handleExportBackupJson = () => {
+    const payload = buildPortfolioBackupPayload({
+      siteConfig: draftConfig,
+      ugcReels,
+      designProjects,
+      capabilities,
+      customSections,
+    });
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `portfolio-backup-${new Date().toISOString().slice(0, 10)}.json`;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+    notify('Full portfolio backup exported as JSON.');
+  };
+
+  const handleBackupFileSelected = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    try {
+      const text = await file.text();
+      const parsed = parsePortfolioBackupPayload(text);
+      if (!parsed.ok || !parsed.backup) {
+        notify(parsed.error || 'Invalid backup file.', true);
+        return;
+      }
+      const backup = parsed.backup;
+      setPendingConfirm({
+        title: 'Import Portfolio Backup JSON',
+        description: `Restore settings and content from "${file.name}" into Firestore cloud storage? Matching IDs will be overwritten.`,
+        details: [
+          `• Exported: ${new Date(backup.exportedAt).toLocaleString()}`,
+          `• ${backup.ugcReels.length} UGC Reels · ${backup.designProjects.length} Design Projects`,
+          `• ${backup.capabilities.length} Capabilities · ${backup.customSections.length} Custom Sections`,
+        ],
+        confirmLabel: 'Import & Publish Backup',
+        variant: 'primary',
+        action: async () => {
+          setSaving(true);
+          try {
+            await importPortfolioBackupToCloud(backup);
+            setDraftConfig(backup.siteConfig);
+            notify('Portfolio backup imported and synced to live site.');
+          } finally {
+            setSaving(false);
+          }
+        },
+      });
+    } catch {
+      notify('Could not read the selected JSON backup file.', true);
     }
   };
 
@@ -1034,6 +1093,19 @@ export function AdminDashboard({
     }
   };
 
+  const handleDuplicateSection = async (sec: CustomSection) => {
+    setSaving(true);
+    try {
+      const copy = duplicateCustomSection(sec, customSections.length);
+      await saveCustomSection(copy, copy.sortOrder);
+      notify(`Duplicated "${sec.heading}" as a hidden draft section.`);
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Could not duplicate section.', true);
+    } finally {
+      setSaving(false);
+    }
+  };
+
   const handleToggleSectionVisibility = async (sec: CustomSection) => {
     setSaving(true);
     try {
@@ -1079,6 +1151,16 @@ export function AdminDashboard({
     }
   };
 
+  const requestDeleteSection = (sec: CustomSection) => {
+    setPendingConfirm({
+      title: 'Delete Custom Section',
+      description: `Permanently delete "${sec.heading || 'Custom Section'}"? This immediately removes it from your portfolio.`,
+      confirmLabel: 'Delete Section',
+      variant: 'danger',
+      action: () => handleDeleteSection(sec.id),
+    });
+  };
+
   // --- UGC Reels CRUD ---
   const handleSaveReel = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -1102,6 +1184,32 @@ export function AdminDashboard({
     }
   };
 
+  const handleMoveReel = async (index: number, direction: -1 | 1) => {
+    const next = moveOrderedItem(ugcReels, index, direction);
+    setSaving(true);
+    try {
+      await batchSaveUgcReels(next);
+      notify('UGC reel order updated.');
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Could not reorder reels.', true);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleDuplicateReel = async (reel: UgcReel) => {
+    setSaving(true);
+    try {
+      const copy = duplicateUgcReel(reel, ugcReels.length);
+      await saveUgcReel(copy, copy.sortOrder ?? ugcReels.length);
+      notify(`Duplicated UGC Reel "${reel.title}".`);
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Failed to duplicate reel.', true);
+    } finally {
+      setSaving(false);
+    }
+  };
+
   const handleDeleteReel = async (id: string) => {
     setSaving(true);
     try {
@@ -1118,7 +1226,32 @@ export function AdminDashboard({
     }
   };
 
+  const requestDeleteReel = (reel: UgcReel) => {
+    setPendingConfirm({
+      title: 'Delete UGC Reel',
+      description: `Permanently delete "${reel.title}" from your UGC showcase?`,
+      confirmLabel: 'Delete Reel',
+      variant: 'danger',
+      action: () => handleDeleteReel(reel.id),
+    });
+  };
+
   // --- Design Projects CRUD & Management ---
+  const recordDeletedDefaultIds = async (idsToCheck: string[]) => {
+    const defaultIdsSet = new Set(DESIGN_PROJECTS.map((p) => p.id));
+    const newlyDeleted = idsToCheck.filter((id) => defaultIdsSet.has(id));
+    if (newlyDeleted.length === 0) return;
+    const nextDeletedIds = Array.from(
+      new Set([...(draftConfig.deletedDefaultDesignIds || []), ...newlyDeleted]),
+    ).slice(0, 50);
+    const nextConfig: SiteConfig = {
+      ...draftConfig,
+      deletedDefaultDesignIds: nextDeletedIds,
+    };
+    setDraftConfig(nextConfig);
+    await saveSiteConfig(nextConfig);
+  };
+
   const saveDesignWithStatus = async (statusOverride?: 'published' | 'draft') => {
     if (!designDraft.title.trim()) {
       notify('Please provide a project title.', true);
@@ -1166,11 +1299,25 @@ export function AdminDashboard({
     await saveDesignWithStatus();
   };
 
+  const handleDuplicateDesign = async (project: DesignProject) => {
+    setSaving(true);
+    try {
+      const copy = duplicateDesignProject(project, designProjects.length);
+      await saveDesignProject(copy, copy.sortOrder ?? designProjects.length);
+      notify(`Duplicated "${project.title}" as a Draft project.`);
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Failed to duplicate project.', true);
+    } finally {
+      setSaving(false);
+    }
+  };
+
   const handleDeleteDesign = async (id: string) => {
     setSaving(true);
     try {
       await deleteDesignProject(id);
-      setConfirmDeleteDesignId(null);
+      await recordDeletedDefaultIds([id]);
+      setSelectedDesignIds((prev) => prev.filter((itemId) => itemId !== id));
       if (editingDesignId === id) {
         setEditingDesignId(null);
         setDesignDraft({
@@ -1184,6 +1331,66 @@ export function AdminDashboard({
     } finally {
       setSaving(false);
     }
+  };
+
+  const requestDeleteDesign = (project: DesignProject) => {
+    setPendingConfirm({
+      title: 'Delete Portfolio Project',
+      description: `Permanently remove "${project.title}" from the live portfolio and cloud library?`,
+      confirmLabel: 'Delete Project',
+      variant: 'danger',
+      action: () => handleDeleteDesign(project.id),
+    });
+  };
+
+  const handleBulkStatusChange = async (targetStatus: 'published' | 'draft') => {
+    const selectedProjects = designProjects
+      .filter((p) => selectedDesignIds.includes(p.id))
+      .map((p) => ({ ...p, status: targetStatus }));
+    if (selectedProjects.length === 0) return;
+    setSaving(true);
+    try {
+      await batchSaveDesignProjects(selectedProjects);
+      setSelectedDesignIds([]);
+      notify(
+        `${selectedProjects.length} ${
+          selectedProjects.length === 1 ? 'project' : 'projects'
+        } ${targetStatus === 'published' ? 'published live' : 'moved to drafts'}.`,
+      );
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Bulk update failed.', true);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const requestBulkDeleteDesign = () => {
+    if (selectedDesignIds.length === 0) return;
+    const count = selectedDesignIds.length;
+    setPendingConfirm({
+      title: `Delete ${count} Selected ${count === 1 ? 'Project' : 'Projects'}`,
+      description: `Permanently delete ${count} selected portfolio ${count === 1 ? 'project' : 'projects'}? This cannot be undone.`,
+      confirmLabel: `Delete ${count} ${count === 1 ? 'Project' : 'Projects'}`,
+      variant: 'danger',
+      action: async () => {
+        setSaving(true);
+        try {
+          await batchDeleteDesignProjects(selectedDesignIds);
+          await recordDeletedDefaultIds(selectedDesignIds);
+          if (editingDesignId && selectedDesignIds.includes(editingDesignId)) {
+            setEditingDesignId(null);
+            setDesignDraft({
+              ...EMPTY_DESIGN_PROJECT,
+              category: activeCategories[0] || 'Brand Identity',
+            });
+          }
+          setSelectedDesignIds([]);
+          notify(`Deleted ${count} selected ${count === 1 ? 'project' : 'projects'}.`);
+        } finally {
+          setSaving(false);
+        }
+      },
+    });
   };
 
   const handleToggleDesignStatus = async (project: DesignProject) => {
@@ -1229,21 +1436,31 @@ export function AdminDashboard({
     e: React.ChangeEvent<HTMLInputElement>,
   ) => {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file) return;
+    const validation = validateDeviceMediaFile(file, { expectedKind: 'image' });
+    if (!validation.ok) {
+      notify(validation.reason || 'Unsupported image file.', true);
+      return;
+    }
+
     setUploadingGalleryIdx(slot);
     try {
-      const dataUrl = await compressImageFileToDataUrl(file, 3840, 0.92);
+      const uploaded = await uploadDeviceMediaFileToServer(file, {
+        expectedKind: 'image',
+        usedIn: ['Design Gallery'],
+      });
       const nextGalleryList = [...(designDraft.galleryImages || [])];
       if (slot === 'new') {
-        if (nextGalleryList.length < 6) nextGalleryList.push(dataUrl);
+        if (nextGalleryList.length < 6) nextGalleryList.push(uploaded.url);
       } else if (slot >= 0 && slot < nextGalleryList.length) {
-        nextGalleryList[slot] = dataUrl;
+        nextGalleryList[slot] = uploaded.url;
       }
       setDesignDraft((prev) => ({ ...prev, galleryImages: nextGalleryList }));
       notify(
         slot === 'new'
-          ? 'Additional gallery image added to project.'
-          : `Gallery image #${slot + 1} replaced.`,
+          ? 'Additional gallery image uploaded from device.'
+          : `Gallery image #${slot + 1} replaced from device.`,
       );
       if (autoFillOnUpload) {
         void handleAiAutoFill('design', undefined, {
@@ -1255,7 +1472,6 @@ export function AdminDashboard({
       notify(err instanceof Error ? err.message : 'Failed to upload gallery image.', true);
     } finally {
       setUploadingGalleryIdx(null);
-      e.target.value = '';
     }
   };
 
@@ -1300,6 +1516,32 @@ export function AdminDashboard({
     }
   };
 
+  const handleMoveCapability = async (index: number, direction: -1 | 1) => {
+    const next = moveOrderedItem(capabilities, index, direction);
+    setSaving(true);
+    try {
+      await batchSaveCapabilities(next);
+      notify('Capabilities order updated.');
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Failed to reorder capabilities.', true);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleDuplicateCapability = async (cap: CapabilityItem) => {
+    setSaving(true);
+    try {
+      const copy = duplicateCapability(cap, capabilities.length);
+      await saveCapability(copy, copy.sortOrder ?? capabilities.length);
+      notify(`Duplicated capability "${cap.title}".`);
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Failed to duplicate capability.', true);
+    } finally {
+      setSaving(false);
+    }
+  };
+
   const handleDeleteCapability = async (id: string) => {
     setSaving(true);
     try {
@@ -1316,9 +1558,95 @@ export function AdminDashboard({
     }
   };
 
+  const requestDeleteCapability = (cap: CapabilityItem, capId: string) => {
+    setPendingConfirm({
+      title: 'Delete Capability Card',
+      description: `Permanently delete "${cap.title}" from the Capabilities section?`,
+      confirmLabel: 'Delete Capability',
+      variant: 'danger',
+      action: () => handleDeleteCapability(capId),
+    });
+  };
+
+  // --- Inquiries Batch & Delete Handlers ---
+  const handleMarkAllNewInquiriesReviewed = async () => {
+    const newIds = inquiries.filter((i) => i.status === 'new').map((i) => i.id);
+    if (newIds.length === 0) return;
+    setSaving(true);
+    try {
+      await batchMarkInquiriesStatus(newIds, 'reviewed');
+      notify(`Marked ${newIds.length} new ${newIds.length === 1 ? 'inquiry' : 'inquiries'} as Reviewed.`);
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Batch update failed.', true);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const requestDeleteInquiry = (inq: ProjectInquiryRecord) => {
+    setPendingConfirm({
+      title: 'Delete Project Inquiry',
+      description: `Permanently remove the inquiry from "${inq.name}" (${inq.email})?`,
+      confirmLabel: 'Delete Inquiry',
+      variant: 'danger',
+      action: async () => {
+        await deleteInquiry(inq.id);
+        notify('Inquiry deleted.');
+      },
+    });
+  };
+
+  const filteredAdminDesigns = useMemo(
+    () =>
+      designProjects
+        .map((project, globalIdx) => ({ project, globalIdx }))
+        .filter(({ project }) => {
+          if (
+            adminDesignCategoryFilter !== 'All Categories' &&
+            project.category.trim().toLowerCase() !==
+              adminDesignCategoryFilter.trim().toLowerCase()
+          ) {
+            return false;
+          }
+          if (adminDesignStatusFilter === 'published' && !isProjectPublished(project)) {
+            return false;
+          }
+          if (adminDesignStatusFilter === 'draft' && isProjectPublished(project)) {
+            return false;
+          }
+          const q = adminDesignSearch.trim().toLowerCase();
+          if (q) {
+            const hay = `${project.title} ${project.subtitle} ${project.client} ${project.category}`.toLowerCase();
+            if (!hay.includes(q)) return false;
+          }
+          return true;
+        }),
+    [designProjects, adminDesignCategoryFilter, adminDesignStatusFilter, adminDesignSearch],
+  );
+
+  const filteredInquiries = useMemo(
+    () =>
+      inquiries.filter((inq) => {
+        if (inquiryStatusFilter !== 'all' && inq.status !== inquiryStatusFilter) return false;
+        const q = inquirySearch.trim().toLowerCase();
+        if (q) {
+          const hay = `${inq.name} ${inq.email} ${inq.projectType} ${inq.message}`.toLowerCase();
+          if (!hay.includes(q)) return false;
+        }
+        return true;
+      }),
+    [inquiries, inquiryStatusFilter, inquirySearch],
+  );
+
   const TABS: { id: AdminTab; label: string; icon: React.ReactNode; badge?: number }[] = [
     { id: 'palette', label: 'Color Palette', icon: <Palette className="w-4 h-4" /> },
     { id: 'content', label: 'Site & Hero', icon: <Type className="w-4 h-4" /> },
+    {
+      id: 'media',
+      label: 'Media Library',
+      icon: <Upload className="w-4 h-4" />,
+      badge: mediaItems.length,
+    },
     {
       id: 'new-sections',
       label: 'Sections Manager',
@@ -1371,27 +1699,56 @@ export function AdminDashboard({
             Portfolio Control Panel
           </h1>
           <p className="text-xs text-white/75 truncate">
-            Signed in as <span className="font-mono text-white">{adminEmail}</span> · Changes sync
-            live across phone &amp; PC
+            Signed in as <span className="font-mono text-white">{adminEmail}</span> · Full cloud CMS
+            &amp; device media control
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5">
-          {isUsingCloudDefaults && (
-            <button
-              type="button"
-              disabled={saving}
-              onClick={handleSeedCloud}
-              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[var(--apricot)] text-[#111111] text-xs font-extrabold cursor-pointer hover:opacity-95 whitespace-nowrap"
-            >
-              <CloudUpload className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>Sync Defaults to Cloud</span>
-            </button>
-          )}
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            disabled={saving}
+            onClick={handleExportBackupJson}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs font-bold cursor-pointer whitespace-nowrap"
+            title="Download full portfolio JSON backup"
+          >
+            <Download className="w-3.5 h-3.5" aria-hidden="true" />
+            <span>Export JSON</span>
+          </button>
+          <button
+            type="button"
+            disabled={saving}
+            onClick={() => backupFileInputRef.current?.click()}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs font-bold cursor-pointer whitespace-nowrap"
+            title="Import portfolio backup JSON"
+          >
+            <FolderUp className="w-3.5 h-3.5" aria-hidden="true" />
+            <span>Import JSON</span>
+          </button>
+          <input
+            ref={backupFileInputRef}
+            type="file"
+            accept="application/json,.json"
+            onChange={handleBackupFileSelected}
+            className="sr-only"
+          />
+          <button
+            type="button"
+            disabled={saving}
+            onClick={requestSeedCloud}
+            className={`inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl text-xs font-extrabold cursor-pointer whitespace-nowrap ${
+              isUsingCloudDefaults
+                ? 'bg-[var(--apricot)] text-[#111111] hover:opacity-95'
+                : 'bg-white/10 hover:bg-white/20 text-white'
+            }`}
+          >
+            <CloudUpload className="w-3.5 h-3.5" aria-hidden="true" />
+            <span>{isUsingCloudDefaults ? 'Sync Defaults to Cloud' : 'Restore Defaults'}</span>
+          </button>
           <button
             type="button"
             onClick={onViewLiveSite}
-            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-white/12 hover:bg-white/20 text-white text-xs font-bold cursor-pointer whitespace-nowrap"
+            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-white/15 hover:bg-white/25 text-white text-xs font-bold cursor-pointer whitespace-nowrap"
           >
             <Eye className="w-3.5 h-3.5" aria-hidden="true" />
             <span>View Live Site</span>
@@ -1576,6 +1933,13 @@ export function AdminDashboard({
       )}
 
       {/* ====================================================================
+          TAB 1B: MEDIA LIBRARY (DEVICE IMAGE & VIDEO UPLOADS)
+          ==================================================================== */}
+      {activeTab === 'media' && (
+        <MediaLibraryTab mediaItems={mediaItems} onNotify={notify} />
+      )}
+
+      {/* ====================================================================
           TAB 2: SITE, PROFILE, HERO, SHOWREEL, RETOUCHING & FOOTER COPY
           ==================================================================== */}
       {activeTab === 'content' && (
@@ -1632,8 +1996,11 @@ export function AdminDashboard({
               ))}
             </div>
 
-            <ImageField
-              label="Hero Portrait Photo (Original Resolution)"
+            <DeviceMediaUploadField
+              label="Hero Portrait Photo (Device Upload or URL)"
+              mode="image"
+              mediaItems={mediaItems}
+              usedInTag="Hero Portrait"
               value={draftConfig.profile.portraitUrl}
               onChange={(url) =>
                 setDraftConfig((prev) => ({
@@ -1642,7 +2009,6 @@ export function AdminDashboard({
                 }))
               }
               onNotify={notify}
-              maxWidth={3840}
               circular
               fallbackSrc={FALLBACK_PORTRAIT_URL}
             />
@@ -1659,12 +2025,15 @@ export function AdminDashboard({
                   ['worksLabel', 'Top Right Label'],
                   ['worksSublabel', 'Top Right Sublabel'],
                   ['showreelLabel', 'Showreel Button Label'],
+                  ['ugcTileEyebrow', 'Mint Tile Eyebrow'],
                   ['ugcTileTitle', 'Mint Tile Title'],
                   ['ugcTileSubtitle', 'Mint Tile Subtitle'],
+                  ['brandTileEyebrow', 'Periwinkle Tile Eyebrow'],
                   ['brandTileTitle', 'Periwinkle Tile Title'],
                   ['brandTileSubtitle', 'Periwinkle Tile Subtitle'],
                   ['clientsTileTitle', 'Charcoal Tile Title'],
                   ['clientsTileSubtitle', 'Charcoal Tile Subtitle'],
+                  ['aiTileEyebrow', 'Apricot Tile Eyebrow'],
                   ['aiTileTitle', 'Apricot Tile Title'],
                   ['aiTileSubtitle', 'Apricot Tile Subtitle'],
                 ] as const
@@ -1707,18 +2076,17 @@ export function AdminDashboard({
               </div>
               <div>
                 <label className="block text-xs font-bold text-[#111111] mb-1">
-                  Video MP4 URL (Optional)
+                  Client / Reel Subtitle
                 </label>
                 <input
                   type="text"
-                  value={draftConfig.showreel.videoUrl}
+                  value={draftConfig.showreel.client}
                   onChange={(e) =>
                     setDraftConfig((prev) => ({
                       ...prev,
-                      showreel: { ...prev.showreel, videoUrl: e.target.value },
+                      showreel: { ...prev.showreel, client: e.target.value },
                     }))
                   }
-                  placeholder="https://.../showreel.mp4"
                   className="w-full px-3.5 py-2.5 rounded-xl bg-[#F7F7F8] border border-black/10 text-xs"
                 />
               </div>
@@ -1752,31 +2120,104 @@ export function AdminDashboard({
                   className="w-full px-3.5 py-2.5 rounded-xl bg-[#F7F7F8] border border-black/10 text-xs"
                 />
               </div>
+              <div className="sm:col-span-2">
+                <label className="block text-xs font-bold text-[#111111] mb-1">
+                  Hook Teaser Line
+                </label>
+                <input
+                  type="text"
+                  value={draftConfig.showreel.hookLine}
+                  onChange={(e) =>
+                    setDraftConfig((prev) => ({
+                      ...prev,
+                      showreel: { ...prev.showreel, hookLine: e.target.value },
+                    }))
+                  }
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-[#F7F7F8] border border-black/10 text-xs"
+                />
+              </div>
             </div>
-            <ImageField
-              label="Showreel Cover Thumbnail"
-              value={draftConfig.showreel.thumbnailUrl}
-              onChange={(url) =>
-                setDraftConfig((prev) => ({
-                  ...prev,
-                  showreel: { ...prev.showreel, thumbnailUrl: url },
-                }))
-              }
-              onNotify={notify}
-            />
-            <div>
-              <label className="block text-xs font-bold text-[#111111] mb-1">Campaign Brief</label>
-              <textarea
-                rows={3}
-                value={draftConfig.showreel.campaignBrief}
-                onChange={(e) =>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <DeviceMediaUploadField
+                label="Showreel Video File (MP4, MOV, WebM — Optional)"
+                mode="video"
+                allowClear
+                mediaItems={mediaItems}
+                usedInTag="Featured Showreel"
+                value={draftConfig.showreel.videoUrl}
+                onChange={(url) =>
                   setDraftConfig((prev) => ({
                     ...prev,
-                    showreel: { ...prev.showreel, campaignBrief: e.target.value },
+                    showreel: { ...prev.showreel, videoUrl: url },
                   }))
                 }
-                className="w-full px-3.5 py-2.5 rounded-xl bg-[#F7F7F8] border border-black/10 text-xs"
+                onNotify={notify}
               />
+              <DeviceMediaUploadField
+                label="Showreel Cover Thumbnail"
+                mode="image"
+                mediaItems={mediaItems}
+                usedInTag="Featured Showreel"
+                value={draftConfig.showreel.thumbnailUrl}
+                onChange={(url) =>
+                  setDraftConfig((prev) => ({
+                    ...prev,
+                    showreel: { ...prev.showreel, thumbnailUrl: url },
+                  }))
+                }
+                onNotify={notify}
+              />
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <label className="block text-xs font-bold text-[#111111] mb-1">Campaign Brief</label>
+                <textarea
+                  rows={3}
+                  value={draftConfig.showreel.campaignBrief}
+                  onChange={(e) =>
+                    setDraftConfig((prev) => ({
+                      ...prev,
+                      showreel: { ...prev.showreel, campaignBrief: e.target.value },
+                    }))
+                  }
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-[#F7F7F8] border border-black/10 text-xs"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-bold text-[#111111] mb-1">Hook Strategy</label>
+                <textarea
+                  rows={3}
+                  value={draftConfig.showreel.hookStrategy}
+                  onChange={(e) =>
+                    setDraftConfig((prev) => ({
+                      ...prev,
+                      showreel: { ...prev.showreel, hookStrategy: e.target.value },
+                    }))
+                  }
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-[#F7F7F8] border border-black/10 text-xs"
+                />
+              </div>
+              <div className="sm:col-span-2">
+                <label className="block text-xs font-bold text-[#111111] mb-1">
+                  Editing Breakdown (one beat per line)
+                </label>
+                <textarea
+                  rows={3}
+                  value={draftConfig.showreel.editingBreakdown.join('\n')}
+                  onChange={(e) =>
+                    setDraftConfig((prev) => ({
+                      ...prev,
+                      showreel: {
+                        ...prev.showreel,
+                        editingBreakdown: e.target.value.split('\n').filter((line) => line.trim()),
+                      },
+                    }))
+                  }
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-[#F7F7F8] border border-black/10 text-xs"
+                />
+              </div>
             </div>
           </div>
 
@@ -1787,6 +2228,20 @@ export function AdminDashboard({
             </h2>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
+                <label className="block text-xs font-bold text-[#111111] mb-1">UGC Eyebrow Label</label>
+                <input
+                  type="text"
+                  value={draftConfig.sections.ugcEyebrow}
+                  onChange={(e) =>
+                    setDraftConfig((prev) => ({
+                      ...prev,
+                      sections: { ...prev.sections, ugcEyebrow: e.target.value },
+                    }))
+                  }
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-[#F7F7F8] border border-black/10 text-xs"
+                />
+              </div>
+              <div>
                 <label className="block text-xs font-bold text-[#111111] mb-1">UGC Section Heading</label>
                 <input
                   type="text"
@@ -1795,6 +2250,20 @@ export function AdminDashboard({
                     setDraftConfig((prev) => ({
                       ...prev,
                       sections: { ...prev.sections, ugcHeading: e.target.value },
+                    }))
+                  }
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-[#F7F7F8] border border-black/10 text-xs"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-bold text-[#111111] mb-1">Design Eyebrow Label</label>
+                <input
+                  type="text"
+                  value={draftConfig.sections.designEyebrow}
+                  onChange={(e) =>
+                    setDraftConfig((prev) => ({
+                      ...prev,
+                      sections: { ...prev.sections, designEyebrow: e.target.value },
                     }))
                   }
                   className="w-full px-3.5 py-2.5 rounded-xl bg-[#F7F7F8] border border-black/10 text-xs"
@@ -1857,6 +2326,34 @@ export function AdminDashboard({
                 />
               </div>
               <div>
+                <label className="block text-xs font-bold text-[#111111] mb-1">Retouching Subtitle</label>
+                <input
+                  type="text"
+                  value={draftConfig.retouching.subtitle}
+                  onChange={(e) =>
+                    setDraftConfig((prev) => ({
+                      ...prev,
+                      retouching: { ...prev.retouching, subtitle: e.target.value },
+                    }))
+                  }
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-[#F7F7F8] border border-black/10 text-xs"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-bold text-[#111111] mb-1">Retouching Workflow Summary</label>
+                <input
+                  type="text"
+                  value={draftConfig.retouching.workflowSummary}
+                  onChange={(e) =>
+                    setDraftConfig((prev) => ({
+                      ...prev,
+                      retouching: { ...prev.retouching, workflowSummary: e.target.value },
+                    }))
+                  }
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-[#F7F7F8] border border-black/10 text-xs"
+                />
+              </div>
+              <div>
                 <label className="block text-xs font-bold text-[#111111] mb-1">Retouching Tools</label>
                 <input
                   type="text"
@@ -1871,8 +2368,11 @@ export function AdminDashboard({
                 />
               </div>
               <div className="sm:col-span-2 grid grid-cols-1 sm:grid-cols-2 gap-4 rounded-2xl bg-[#F7F7F8] border border-black/10 p-4">
-                <ImageField
-                  label="After / Retouched Final Image (Original Resolution)"
+                <DeviceMediaUploadField
+                  label="After / Retouched Final Image (Device Upload or URL)"
+                  mode="image"
+                  mediaItems={mediaItems}
+                  usedInTag="Retouching Study"
                   value={draftConfig.retouching.imageUrl}
                   onChange={(url) =>
                     setDraftConfig((prev) => ({
@@ -1882,8 +2382,11 @@ export function AdminDashboard({
                   }
                   onNotify={notify}
                 />
-                <ImageField
+                <DeviceMediaUploadField
                   label="Before / Raw Unretouched Image (Optional — enables 2-image comparison)"
+                  mode="image"
+                  mediaItems={mediaItems}
+                  usedInTag="Retouching Study"
                   value={draftConfig.retouching.beforeImageUrl || ''}
                   onChange={(url) =>
                     setDraftConfig((prev) => ({
@@ -1903,6 +2406,20 @@ export function AdminDashboard({
                 </div>
               </div>
               <div>
+                <label className="block text-xs font-bold text-[#111111] mb-1">Footer Bio Eyebrow</label>
+                <input
+                  type="text"
+                  value={draftConfig.sections.footerAboutEyebrow}
+                  onChange={(e) =>
+                    setDraftConfig((prev) => ({
+                      ...prev,
+                      sections: { ...prev.sections, footerAboutEyebrow: e.target.value },
+                    }))
+                  }
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-[#F7F7F8] border border-black/10 text-xs"
+                />
+              </div>
+              <div>
                 <label className="block text-xs font-bold text-[#111111] mb-1">Footer Bio Heading</label>
                 <input
                   type="text"
@@ -1911,6 +2428,20 @@ export function AdminDashboard({
                     setDraftConfig((prev) => ({
                       ...prev,
                       sections: { ...prev.sections, footerAboutHeading: e.target.value },
+                    }))
+                  }
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-[#F7F7F8] border border-black/10 text-xs"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-bold text-[#111111] mb-1">Footer CTA Eyebrow</label>
+                <input
+                  type="text"
+                  value={draftConfig.sections.footerContactEyebrow}
+                  onChange={(e) =>
+                    setDraftConfig((prev) => ({
+                      ...prev,
+                      sections: { ...prev.sections, footerContactEyebrow: e.target.value },
                     }))
                   }
                   className="w-full px-3.5 py-2.5 rounded-xl bg-[#F7F7F8] border border-black/10 text-xs"
@@ -2294,13 +2825,17 @@ export function AdminDashboard({
                 />
               </div>
 
-              <ImageField
+              <DeviceMediaUploadField
                 label="Section Hero / Visual Image (Optional — AI analyzes on upload)"
+                mode="image"
+                allowClear
+                mediaItems={mediaItems}
+                usedInTag="Custom Section"
                 value={sectionDraft.imageUrl}
                 onChange={(url) => setSectionDraft((prev) => ({ ...prev, imageUrl: url }))}
-                onImageUploaded={(dataUrl) => {
+                onMediaUploaded={(url) => {
                   if (autoFillOnUpload) {
-                    void handleAiAutoFill('section', dataUrl);
+                    void handleAiAutoFill('section', url);
                   }
                 }}
                 onNotify={notify}
@@ -2418,12 +2953,16 @@ export function AdminDashboard({
                       placeholder="Card description..."
                       className="w-full px-3 py-2 rounded-xl bg-white border border-black/10 text-xs"
                     />
-                    <input
-                      type="text"
+                    <DeviceMediaUploadField
+                      compact
+                      allowClear
+                      mode="image"
+                      mediaItems={mediaItems}
+                      usedInTag="Custom Section Card"
+                      label="Card Image (Optional)"
                       value={item.imageUrl}
-                      onChange={(e) => updateSectionItem(idx, { imageUrl: e.target.value })}
-                      placeholder="Optional card image URL"
-                      className="w-full px-3 py-2 rounded-xl bg-white border border-black/10 text-xs"
+                      onChange={(url) => updateSectionItem(idx, { imageUrl: url })}
+                      onNotify={notify}
                     />
                   </div>
                 ))}
@@ -2501,6 +3040,15 @@ export function AdminDashboard({
                           </button>
                           <button
                             type="button"
+                            disabled={saving}
+                            onClick={() => handleDuplicateSection(sec)}
+                            title="Duplicate section"
+                            className="p-1.5 rounded-lg bg-white border border-black/10 hover:bg-[#111111] hover:text-white cursor-pointer"
+                          >
+                            <CopyPlus className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
                             onClick={() => handleToggleSectionVisibility(sec)}
                             title={sec.isVisible ? 'Hide section' : 'Show section'}
                             className="p-1.5 rounded-lg bg-white border border-black/10 hover:bg-[#111111] hover:text-white cursor-pointer"
@@ -2513,7 +3061,7 @@ export function AdminDashboard({
                           </button>
                           <button
                             type="button"
-                            onClick={() => handleDeleteSection(sec.id)}
+                            onClick={() => requestDeleteSection(sec)}
                             title="Delete section"
                             className="p-1.5 rounded-lg bg-white border border-black/10 text-[#C52929] hover:bg-[#C52929] hover:text-white cursor-pointer"
                           >
@@ -2659,28 +3207,31 @@ export function AdminDashboard({
               </div>
             </div>
 
-            <ImageField
-              label="Vertical Cover Thumbnail (9:16)"
+            <DeviceMediaUploadField
+              label="Vertical Cover Thumbnail (9:16 — Device Upload or URL)"
+              mode="image"
+              mediaItems={mediaItems}
+              usedInTag="UGC Reel Cover"
               value={reelDraft.thumbnailUrl}
               onChange={(url) => setReelDraft((p) => ({ ...p, thumbnailUrl: url }))}
-              onImageUploaded={(dataUrl) => {
+              onMediaUploaded={(url) => {
                 if (autoFillOnUpload) {
-                  void handleAiAutoFill('ugc', dataUrl);
+                  void handleAiAutoFill('ugc', url);
                 }
               }}
               onNotify={notify}
             />
 
-            <div>
-              <label className="block text-xs font-bold mb-1">MP4 Video URL (Optional)</label>
-              <input
-                type="text"
-                value={reelDraft.videoUrl || ''}
-                onChange={(e) => setReelDraft((p) => ({ ...p, videoUrl: e.target.value }))}
-                placeholder="https://.../reel.mp4"
-                className="w-full px-3.5 py-2.5 rounded-xl bg-[#F7F7F8] border border-black/10 text-xs"
-              />
-            </div>
+            <DeviceMediaUploadField
+              label="Reel Video File (MP4, MOV, WebM — Optional)"
+              mode="video"
+              allowClear
+              mediaItems={mediaItems}
+              usedInTag="UGC Reel Video"
+              value={reelDraft.videoUrl || ''}
+              onChange={(url) => setReelDraft((p) => ({ ...p, videoUrl: url }))}
+              onNotify={notify}
+            />
 
             <div>
               <label className="block text-xs font-bold mb-1">Hook Teaser Line</label>
@@ -2753,10 +3304,10 @@ export function AdminDashboard({
             <h3 className="text-base font-extrabold text-[#111111]">
               Current UGC Reels ({ugcReels.length})
             </h3>
-            {ugcReels.map((reel) => (
+            {ugcReels.map((reel, idx) => (
               <div
                 key={reel.id}
-                className="rounded-2xl bg-[#F7F7F8] border border-black/[0.07] p-3.5 flex items-center justify-between gap-3"
+                className="rounded-2xl bg-[#F7F7F8] border border-black/[0.07] p-3.5 flex items-center justify-between gap-2.5"
               >
                 <div className="flex items-center gap-3 min-w-0">
                   <img
@@ -2768,6 +3319,7 @@ export function AdminDashboard({
                     <p className="text-xs font-bold text-[#111111] truncate">{reel.title}</p>
                     <p className="text-[11px] text-[#66666D] truncate">
                       {reel.client} · {reel.platform}
+                      {reel.videoUrl ? ' · MP4' : ''}
                     </p>
                     <button
                       type="button"
@@ -2781,14 +3333,44 @@ export function AdminDashboard({
                     </button>
                   </div>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => handleDeleteReel(reel.id)}
-                  aria-label={`Delete ${reel.title}`}
-                  className="p-2 rounded-lg bg-white border border-black/10 text-[#C52929] hover:bg-[#C52929] hover:text-white cursor-pointer shrink-0"
-                >
-                  <Trash2 className="w-3.5 h-3.5" />
-                </button>
+                <div className="flex items-center gap-1 shrink-0">
+                  <button
+                    type="button"
+                    disabled={saving || idx === 0}
+                    onClick={() => handleMoveReel(idx, -1)}
+                    title="Move reel up"
+                    className="p-1.5 rounded-lg bg-white border border-black/10 hover:bg-[#111111] hover:text-white disabled:opacity-35 cursor-pointer"
+                  >
+                    <ArrowUp className="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    disabled={saving || idx === ugcReels.length - 1}
+                    onClick={() => handleMoveReel(idx, 1)}
+                    title="Move reel down"
+                    className="p-1.5 rounded-lg bg-white border border-black/10 hover:bg-[#111111] hover:text-white disabled:opacity-35 cursor-pointer"
+                  >
+                    <ArrowDown className="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    disabled={saving}
+                    onClick={() => handleDuplicateReel(reel)}
+                    title="Duplicate reel"
+                    className="p-1.5 rounded-lg bg-white border border-black/10 hover:bg-[#111111] hover:text-white cursor-pointer"
+                  >
+                    <CopyPlus className="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => requestDeleteReel(reel)}
+                    aria-label={`Delete ${reel.title}`}
+                    title="Delete reel"
+                    className="p-1.5 rounded-lg bg-white border border-black/10 text-[#C52929] hover:bg-[#C52929] hover:text-white cursor-pointer"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
+                </div>
               </div>
             ))}
           </div>
@@ -2861,85 +3443,114 @@ export function AdminDashboard({
                   (p) => p.category.trim().toLowerCase() === cat.trim().toLowerCase(),
                 ).length;
                 const isEditorialCat = isEditorialRetouchCategory(cat);
-                const isConfirmingCatRemoval = confirmRemoveCategory === cat;
+                const isRenamingThis = renamingCategory === cat;
                 return (
                   <div
                     key={cat}
-                    className="rounded-2xl bg-[#F7F7F8] border border-black/[0.08] p-3 flex items-center justify-between gap-2"
+                    className="rounded-2xl bg-[#F7F7F8] border border-black/[0.08] p-3 space-y-2"
                   >
-                    <div className="flex items-center gap-2.5 min-w-0">
-                      <span className="w-6 h-6 rounded-lg bg-[#111111] text-white font-mono text-[10px] font-bold flex items-center justify-center shrink-0">
-                        0{idx + 1}
-                      </span>
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-1.5">
-                          <p className="text-xs font-extrabold text-[#111111] truncate">{cat}</p>
-                          {isEditorialCat && (
-                            <span className="px-1.5 py-0.5 rounded bg-[#FFC966]/35 text-[#111111] font-mono text-[9px] font-bold shrink-0">
-                              Before/After
-                            </span>
-                          )}
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <span className="w-6 h-6 rounded-lg bg-[#111111] text-white font-mono text-[10px] font-bold flex items-center justify-center shrink-0">
+                          0{idx + 1}
+                        </span>
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5">
+                            <p className="text-xs font-extrabold text-[#111111] truncate">{cat}</p>
+                            {isEditorialCat && (
+                              <span className="px-1.5 py-0.5 rounded bg-[#FFC966]/35 text-[#111111] font-mono text-[9px] font-bold shrink-0">
+                                Before/After
+                              </span>
+                            )}
+                          </div>
+                          <p className="text-[10px] font-mono text-[#66666D]">
+                            {count} {count === 1 ? 'project' : 'projects'}
+                          </p>
                         </div>
-                        <p className="text-[10px] font-mono text-[#66666D]">
-                          {count} {count === 1 ? 'project' : 'projects'}
-                        </p>
+                      </div>
+
+                      <div className="flex items-center gap-1 shrink-0">
+                        <button
+                          type="button"
+                          disabled={saving}
+                          onClick={() => {
+                            if (isRenamingThis) {
+                              setRenamingCategory(null);
+                              setRenameCategoryValue('');
+                            } else {
+                              setRenamingCategory(cat);
+                              setRenameCategoryValue(cat);
+                            }
+                          }}
+                          title={`Rename ${cat}`}
+                          className="p-1.5 rounded-lg bg-white border border-black/10 hover:bg-[#111111] hover:text-white cursor-pointer"
+                        >
+                          <Pencil className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          disabled={saving || idx === 0}
+                          onClick={() => handleMoveDesignCategory(idx, -1)}
+                          title="Move category earlier"
+                          className="p-1.5 rounded-lg bg-white border border-black/10 hover:bg-[#111111] hover:text-white disabled:opacity-35 cursor-pointer"
+                        >
+                          <ArrowUp className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          disabled={saving || idx === activeCategories.length - 1}
+                          onClick={() => handleMoveDesignCategory(idx, 1)}
+                          title="Move category later"
+                          className="p-1.5 rounded-lg bg-white border border-black/10 hover:bg-[#111111] hover:text-white disabled:opacity-35 cursor-pointer"
+                        >
+                          <ArrowDown className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          disabled={saving || activeCategories.length <= 1}
+                          onClick={() => requestRemoveDesignCategory(cat)}
+                          title={`Remove ${cat}`}
+                          className="p-1.5 rounded-lg bg-white border border-black/10 text-[#C52929] hover:bg-[#C52929] hover:text-white disabled:opacity-35 cursor-pointer"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
                       </div>
                     </div>
 
-                    <div className="flex items-center gap-1 shrink-0">
-                      {isConfirmingCatRemoval ? (
-                        <div className="flex items-center gap-1">
-                          <button
-                            type="button"
-                            disabled={saving}
-                            onClick={() => {
-                              setConfirmRemoveCategory(null);
-                              void handleRemoveDesignCategory(cat);
-                            }}
-                            className="px-2 py-1 rounded-lg bg-[#C52929] text-white text-[10px] font-bold cursor-pointer"
-                          >
-                            Confirm
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setConfirmRemoveCategory(null)}
-                            className="px-2 py-1 rounded-lg bg-white border border-black/15 text-[#111111] text-[10px] font-bold cursor-pointer"
-                          >
-                            Cancel
-                          </button>
-                        </div>
-                      ) : (
-                        <>
-                          <button
-                            type="button"
-                            disabled={saving || idx === 0}
-                            onClick={() => handleMoveDesignCategory(idx, -1)}
-                            title="Move category earlier"
-                            className="p-1.5 rounded-lg bg-white border border-black/10 hover:bg-[#111111] hover:text-white disabled:opacity-35 cursor-pointer"
-                          >
-                            <ArrowUp className="w-3.5 h-3.5" />
-                          </button>
-                          <button
-                            type="button"
-                            disabled={saving || idx === activeCategories.length - 1}
-                            onClick={() => handleMoveDesignCategory(idx, 1)}
-                            title="Move category later"
-                            className="p-1.5 rounded-lg bg-white border border-black/10 hover:bg-[#111111] hover:text-white disabled:opacity-35 cursor-pointer"
-                          >
-                            <ArrowDown className="w-3.5 h-3.5" />
-                          </button>
-                          <button
-                            type="button"
-                            disabled={saving || activeCategories.length <= 1}
-                            onClick={() => setConfirmRemoveCategory(cat)}
-                            title={`Remove ${cat}`}
-                            className="p-1.5 rounded-lg bg-white border border-black/10 text-[#C52929] hover:bg-[#C52929] hover:text-white disabled:opacity-35 cursor-pointer"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
-                        </>
-                      )}
-                    </div>
+                    {isRenamingThis && (
+                      <div className="flex items-center gap-1.5 pt-2 border-t border-black/10">
+                        <input
+                          type="text"
+                          value={renameCategoryValue}
+                          onChange={(e) => setRenameCategoryValue(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') {
+                              e.preventDefault();
+                              void handleRenameDesignCategory(cat);
+                            } else if (e.key === 'Escape') {
+                              setRenamingCategory(null);
+                            }
+                          }}
+                          aria-label={`New name for ${cat}`}
+                          className="min-w-0 flex-1 px-2.5 py-1.5 rounded-lg bg-white border border-black/15 text-xs text-[#111111]"
+                        />
+                        <button
+                          type="button"
+                          disabled={saving}
+                          onClick={() => void handleRenameDesignCategory(cat)}
+                          className="px-2.5 py-1.5 rounded-lg bg-[#111111] text-white text-[11px] font-bold cursor-pointer"
+                        >
+                          Save
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setRenamingCategory(null)}
+                          className="px-2 py-1.5 rounded-lg bg-white border border-black/15 text-[11px] font-semibold cursor-pointer"
+                        >
+                          Cancel
+                        </button>
+                      </div>
+                    )}
                   </div>
                 );
               })}
@@ -3319,28 +3930,34 @@ export function AdminDashboard({
                   </div>
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                    <ImageField
+                    <DeviceMediaUploadField
                       label="Original (Before) Image — Unretouched Capture"
+                      mode="image"
+                      mediaItems={mediaItems}
+                      usedInTag="Editorial Retouch"
                       value={designDraft.beforeImageUrl || ''}
                       onChange={(url) => setDesignDraft((p) => ({ ...p, beforeImageUrl: url }))}
-                      onImageUploaded={(dataUrl) => {
+                      onMediaUploaded={(url) => {
                         if (autoFillOnUpload) {
                           void handleAiAutoFill('design', undefined, {
                             targetField: 'all',
-                            overrideBeforeImageUrl: dataUrl,
+                            overrideBeforeImageUrl: url,
                           });
                         }
                       }}
                       onNotify={notify}
                       allowClear
                     />
-                    <ImageField
+                    <DeviceMediaUploadField
                       label="Retouched (After) Image — Final Enhanced Output *"
+                      mode="image"
+                      mediaItems={mediaItems}
+                      usedInTag="Editorial Retouch"
                       value={designDraft.imageUrl}
                       onChange={(url) => setDesignDraft((p) => ({ ...p, imageUrl: url }))}
-                      onImageUploaded={(dataUrl) => {
+                      onMediaUploaded={(url) => {
                         if (autoFillOnUpload) {
-                          void handleAiAutoFill('design', dataUrl, { targetField: 'all' });
+                          void handleAiAutoFill('design', url, { targetField: 'all' });
                         }
                       }}
                       onNotify={notify}
@@ -3355,13 +3972,16 @@ export function AdminDashboard({
                 </div>
               ) : (
                 <div className="rounded-2xl bg-[#F7F7F8] border border-black/10 p-4 space-y-4">
-                  <ImageField
-                    label="Primary Project Image (Original Resolution — triggers AI Auto-Fill) *"
+                  <DeviceMediaUploadField
+                    label="Primary Project Image (Device Upload or URL — triggers AI Auto-Fill) *"
+                    mode="image"
+                    mediaItems={mediaItems}
+                    usedInTag="Design Project"
                     value={designDraft.imageUrl}
                     onChange={(url) => setDesignDraft((p) => ({ ...p, imageUrl: url }))}
-                    onImageUploaded={(dataUrl) => {
+                    onMediaUploaded={(url) => {
                       if (autoFillOnUpload) {
-                        void handleAiAutoFill('design', dataUrl, { targetField: 'all' });
+                        void handleAiAutoFill('design', url, { targetField: 'all' });
                       }
                     }}
                     onNotify={notify}
@@ -3387,7 +4007,7 @@ export function AdminDashboard({
                           </span>
                           <input
                             type="file"
-                            accept="image/*"
+                            accept={DEVICE_IMAGE_ACCEPT}
                             onChange={(e) => handleUploadGalleryImage('new', e)}
                             className="sr-only"
                           />
@@ -3416,7 +4036,7 @@ export function AdminDashboard({
                                   {uploadingGalleryIdx === idx ? 'Replacing...' : 'Replace Image'}
                                   <input
                                     type="file"
-                                    accept="image/*"
+                                    accept={DEVICE_IMAGE_ACCEPT}
                                     onChange={(e) => handleUploadGalleryImage(idx, e)}
                                     className="sr-only"
                                   />
@@ -3716,7 +4336,7 @@ export function AdminDashboard({
               </div>
             </form>
 
-            {/* Right Column: Current Design Projects List with Category Filter, Reordering, Status Toggle & Inline Delete Confirmation */}
+            {/* Right Column: Current Design Projects List with Search, Status/Category Filter, Bulk Actions, Duplicate & Delete Modal */}
             <div className="lg:col-span-5 rounded-[26px] bg-white border border-black/[0.06] p-5 sm:p-7 space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
@@ -3729,11 +4349,48 @@ export function AdminDashboard({
                   </p>
                 </div>
 
+                {filteredAdminDesigns.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const visibleIds = filteredAdminDesigns.map((d) => d.project.id);
+                      const allSelected = visibleIds.every((id) =>
+                        selectedDesignIds.includes(id),
+                      );
+                      setSelectedDesignIds(allSelected ? [] : visibleIds);
+                    }}
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-[#ECECEE] hover:bg-[#111111] hover:text-white text-[11px] font-bold text-[#111111] cursor-pointer"
+                  >
+                    <CheckSquare className="w-3.5 h-3.5" />
+                    <span>
+                      {filteredAdminDesigns.every((d) => selectedDesignIds.includes(d.project.id))
+                        ? 'Clear Selection'
+                        : 'Select Visible'}
+                    </span>
+                  </button>
+                )}
+              </div>
+
+              {/* Search, Category & Status Filters */}
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                <div className="relative sm:col-span-3">
+                  <Search
+                    className="w-3.5 h-3.5 text-[#66666D] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+                    aria-hidden="true"
+                  />
+                  <input
+                    type="search"
+                    value={adminDesignSearch}
+                    onChange={(e) => setAdminDesignSearch(e.target.value)}
+                    placeholder="Search projects by title, client, or subtitle..."
+                    className="w-full pl-8 pr-3 py-2 rounded-xl bg-[#F7F7F8] border border-black/10 text-xs text-[#111111]"
+                  />
+                </div>
                 <select
                   value={adminDesignCategoryFilter}
                   onChange={(e) => setAdminDesignCategoryFilter(e.target.value)}
                   aria-label="Filter admin projects by category"
-                  className="px-3 py-1.5 rounded-xl bg-[#F7F7F8] border border-black/10 text-xs font-semibold text-[#111111]"
+                  className="sm:col-span-2 px-3 py-2 rounded-xl bg-[#F7F7F8] border border-black/10 text-xs font-semibold text-[#111111]"
                 >
                   <option value="All Categories">All Categories</option>
                   {activeCategories.map((cat) => (
@@ -3742,30 +4399,91 @@ export function AdminDashboard({
                     </option>
                   ))}
                 </select>
+                <select
+                  value={adminDesignStatusFilter}
+                  onChange={(e) =>
+                    setAdminDesignStatusFilter(e.target.value as 'all' | 'published' | 'draft')
+                  }
+                  aria-label="Filter admin projects by status"
+                  className="px-3 py-2 rounded-xl bg-[#F7F7F8] border border-black/10 text-xs font-semibold text-[#111111]"
+                >
+                  <option value="all">All Status</option>
+                  <option value="published">Published</option>
+                  <option value="draft">Drafts</option>
+                </select>
               </div>
 
+              {/* Bulk Action Toolbar */}
+              {selectedDesignIds.length > 0 && (
+                <div className="rounded-2xl bg-[#111111] text-white p-3 flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-xs font-bold">
+                    {selectedDesignIds.length} Selected
+                  </span>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <button
+                      type="button"
+                      disabled={saving}
+                      onClick={() => handleBulkStatusChange('published')}
+                      className="px-2.5 py-1 rounded-lg bg-[#1D7A46] hover:bg-[#166037] text-white text-[11px] font-bold cursor-pointer"
+                    >
+                      Publish
+                    </button>
+                    <button
+                      type="button"
+                      disabled={saving}
+                      onClick={() => handleBulkStatusChange('draft')}
+                      className="px-2.5 py-1 rounded-lg bg-white/15 hover:bg-white/25 text-white text-[11px] font-bold cursor-pointer"
+                    >
+                      Move to Draft
+                    </button>
+                    <button
+                      type="button"
+                      disabled={saving}
+                      onClick={requestBulkDeleteDesign}
+                      className="px-2.5 py-1 rounded-lg bg-[#C52929] hover:bg-[#A61E1E] text-white text-[11px] font-bold cursor-pointer"
+                    >
+                      Delete
+                    </button>
+                  </div>
+                </div>
+              )}
+
               <div className="space-y-3">
-                {designProjects
-                  .map((project, globalIdx) => ({ project, globalIdx }))
-                  .filter(
-                    ({ project }) =>
-                      adminDesignCategoryFilter === 'All Categories' ||
-                      project.category.trim().toLowerCase() ===
-                        adminDesignCategoryFilter.trim().toLowerCase(),
-                  )
-                  .map(({ project, globalIdx }) => {
+                {filteredAdminDesigns.length === 0 ? (
+                  <div className="rounded-2xl bg-[#F7F7F8] p-6 text-center text-xs text-[#66666D]">
+                    No portfolio projects match the active filters.
+                  </div>
+                ) : (
+                  filteredAdminDesigns.map(({ project, globalIdx }) => {
                     const isPublished = isProjectPublished(project);
                     const isEditorial = isEditorialRetouchCategory(project.category);
                     const hasPair = hasCompleteBeforeAfterPair(project);
-                    const isConfirmingDelete = confirmDeleteDesignId === project.id;
+                    const isChecked = selectedDesignIds.includes(project.id);
 
                     return (
                       <div
                         key={project.id}
-                        className="rounded-2xl bg-[#F7F7F8] border border-black/[0.07] p-3.5 space-y-2.5"
+                        className={`rounded-2xl border p-3.5 space-y-2.5 transition-colors ${
+                          isChecked
+                            ? 'bg-[#F4F3FE] border-[#8A85E8]'
+                            : 'bg-[#F7F7F8] border-black/[0.07]'
+                        }`}
                       >
-                        <div className="flex items-start justify-between gap-3">
-                          <div className="flex items-center gap-3 min-w-0">
+                        <div className="flex items-start justify-between gap-2.5">
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            <input
+                              type="checkbox"
+                              checked={isChecked}
+                              onChange={(e) =>
+                                setSelectedDesignIds((prev) =>
+                                  e.target.checked
+                                    ? [...prev, project.id]
+                                    : prev.filter((id) => id !== project.id),
+                                )
+                              }
+                              aria-label={`Select ${project.title}`}
+                              className="w-4 h-4 rounded accent-[#8A85E8] shrink-0 cursor-pointer"
+                            />
                             <img
                               src={project.imageUrl}
                               alt={project.title}
@@ -3821,7 +4539,7 @@ export function AdminDashboard({
                           </div>
                         </div>
 
-                        {/* Action Bar: Edit, Publish/Draft Toggle, Delete with Confirmation */}
+                        {/* Action Bar: Edit, Publish/Draft Toggle, Duplicate, Remove */}
                         <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-black/[0.06]">
                           <div className="flex items-center gap-3">
                             <button
@@ -3848,44 +4566,31 @@ export function AdminDashboard({
                             >
                               {isPublished ? 'Move to Draft' : 'Publish Now'}
                             </button>
-                          </div>
-
-                          {isConfirmingDelete ? (
-                            <div className="flex items-center gap-1.5">
-                              <span className="text-[10px] font-bold text-[#C52929]">
-                                Delete project?
-                              </span>
-                              <button
-                                type="button"
-                                disabled={saving}
-                                onClick={() => handleDeleteDesign(project.id)}
-                                className="px-2.5 py-1 rounded-lg bg-[#C52929] text-white text-[10px] font-bold cursor-pointer"
-                              >
-                                Confirm
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => setConfirmDeleteDesignId(null)}
-                                className="px-2.5 py-1 rounded-lg bg-white border border-black/15 text-[#111111] text-[10px] font-bold cursor-pointer"
-                              >
-                                Cancel
-                              </button>
-                            </div>
-                          ) : (
                             <button
                               type="button"
-                              onClick={() => setConfirmDeleteDesignId(project.id)}
-                              aria-label={`Delete ${project.title}`}
-                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white border border-black/10 text-[11px] font-semibold text-[#C52929] hover:bg-[#C52929] hover:text-white cursor-pointer"
+                              disabled={saving}
+                              onClick={() => handleDuplicateDesign(project)}
+                              className="inline-flex items-center gap-1 text-[11px] font-bold text-[#4A4A50] hover:text-[#111111] cursor-pointer"
                             >
-                              <Trash2 className="w-3 h-3" />
-                              <span>Remove</span>
+                              <CopyPlus className="w-3 h-3" />
+                              <span>Duplicate</span>
                             </button>
-                          )}
+                          </div>
+
+                          <button
+                            type="button"
+                            onClick={() => requestDeleteDesign(project)}
+                            aria-label={`Delete ${project.title}`}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white border border-black/10 text-[11px] font-semibold text-[#C52929] hover:bg-[#C52929] hover:text-white cursor-pointer"
+                          >
+                            <Trash2 className="w-3 h-3" />
+                            <span>Remove</span>
+                          </button>
                         </div>
                       </div>
                     );
-                  })}
+                  })
+                )}
               </div>
             </div>
           </div>
@@ -4004,7 +4709,7 @@ export function AdminDashboard({
               return (
                 <div
                   key={capId}
-                  className="rounded-2xl bg-[#F7F7F8] border border-black/[0.07] p-3.5 flex items-center justify-between gap-3"
+                  className="rounded-2xl bg-[#F7F7F8] border border-black/[0.07] p-3.5 flex items-center justify-between gap-2.5"
                 >
                   <div className="min-w-0">
                     <p className="text-xs font-bold text-[#111111] truncate">
@@ -4021,13 +4726,43 @@ export function AdminDashboard({
                       Edit
                     </button>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => handleDeleteCapability(capId)}
-                    className="p-2 rounded-lg bg-white border border-black/10 text-[#C52929] hover:bg-[#C52929] hover:text-white cursor-pointer shrink-0"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                  </button>
+                  <div className="flex items-center gap-1 shrink-0">
+                    <button
+                      type="button"
+                      disabled={saving || idx === 0}
+                      onClick={() => handleMoveCapability(idx, -1)}
+                      title="Move up"
+                      className="p-1.5 rounded-lg bg-white border border-black/10 hover:bg-[#111111] hover:text-white disabled:opacity-35 cursor-pointer"
+                    >
+                      <ArrowUp className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      disabled={saving || idx === capabilities.length - 1}
+                      onClick={() => handleMoveCapability(idx, 1)}
+                      title="Move down"
+                      className="p-1.5 rounded-lg bg-white border border-black/10 hover:bg-[#111111] hover:text-white disabled:opacity-35 cursor-pointer"
+                    >
+                      <ArrowDown className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      disabled={saving}
+                      onClick={() => handleDuplicateCapability(cap)}
+                      title="Duplicate capability"
+                      className="p-1.5 rounded-lg bg-white border border-black/10 hover:bg-[#111111] hover:text-white cursor-pointer"
+                    >
+                      <CopyPlus className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => requestDeleteCapability(cap, capId)}
+                      title="Delete capability"
+                      className="p-1.5 rounded-lg bg-white border border-black/10 text-[#C52929] hover:bg-[#C52929] hover:text-white cursor-pointer"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
                 </div>
               );
             })}
@@ -4040,23 +4775,66 @@ export function AdminDashboard({
           ==================================================================== */}
       {activeTab === 'inquiries' && (
         <div className="rounded-[26px] bg-white border border-black/[0.06] p-5 sm:p-7 space-y-4">
-          <div>
-            <h2 className="text-lg font-extrabold text-[#111111]">
-              Project Inquiries Inbox ({inquiries.length})
-            </h2>
-            <p className="text-xs text-[#55555B] mt-0.5">
-              Private visitor submissions sent via the “Start a Project” drawer. Visible only to
-              your admin account.
-            </p>
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div>
+              <h2 className="text-lg font-extrabold text-[#111111]">
+                Project Inquiries Inbox ({inquiries.length})
+              </h2>
+              <p className="text-xs text-[#55555B] mt-0.5">
+                Private visitor submissions sent via the “Start a Project” drawer. Visible only to
+                your admin account.
+              </p>
+            </div>
+
+            {inquiries.some((i) => i.status === 'new') && (
+              <button
+                type="button"
+                disabled={saving}
+                onClick={handleMarkAllNewInquiriesReviewed}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#111111] hover:bg-[#2a2a2f] text-white text-xs font-bold cursor-pointer self-start sm:self-auto"
+              >
+                <Check className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Mark All New Reviewed</span>
+              </button>
+            )}
           </div>
 
-          {inquiries.length === 0 ? (
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+            <div className="relative sm:col-span-2">
+              <Search
+                className="w-3.5 h-3.5 text-[#66666D] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+                aria-hidden="true"
+              />
+              <input
+                type="search"
+                value={inquirySearch}
+                onChange={(e) => setInquirySearch(e.target.value)}
+                placeholder="Search inquiries by sender, email, project type, or message..."
+                className="w-full pl-8 pr-3 py-2 rounded-xl bg-[#F7F7F8] border border-black/10 text-xs text-[#111111]"
+              />
+            </div>
+            <select
+              value={inquiryStatusFilter}
+              onChange={(e) => setInquiryStatusFilter(e.target.value as 'all' | InquiryStatus)}
+              aria-label="Filter inquiries by status"
+              className="px-3 py-2 rounded-xl bg-[#F7F7F8] border border-black/10 text-xs font-semibold text-[#111111]"
+            >
+              <option value="all">All Status ({inquiries.length})</option>
+              <option value="new">New</option>
+              <option value="reviewed">Reviewed</option>
+              <option value="replied">Replied</option>
+            </select>
+          </div>
+
+          {filteredInquiries.length === 0 ? (
             <div className="rounded-2xl bg-[#F7F7F8] p-8 text-center text-xs text-[#66666D]">
-              No project inquiries yet.
+              {inquiries.length === 0
+                ? 'No project inquiries yet.'
+                : 'No inquiries match your current search or filter.'}
             </div>
           ) : (
             <div className="space-y-3">
-              {inquiries.map((inq) => (
+              {filteredInquiries.map((inq) => (
                 <div
                   key={inq.id}
                   className="rounded-2xl bg-[#F7F7F8] border border-black/[0.07] p-4 sm:p-5 space-y-3"
@@ -4097,14 +4875,7 @@ export function AdminDashboard({
                       </a>
                       <button
                         type="button"
-                        onClick={async () => {
-                          try {
-                            await deleteInquiry(inq.id);
-                            notify('Inquiry deleted.');
-                          } catch (err) {
-                            notify(err instanceof Error ? err.message : 'Delete failed.', true);
-                          }
-                        }}
+                        onClick={() => requestDeleteInquiry(inq)}
                         className="p-2 rounded-xl bg-white border border-black/10 text-[#C52929] hover:bg-[#C52929] hover:text-white cursor-pointer"
                         title="Delete inquiry"
                       >
@@ -4121,6 +4892,31 @@ export function AdminDashboard({
           )}
         </div>
       )}
+
+      <ConfirmActionModal
+        isOpen={Boolean(pendingConfirm)}
+        title={pendingConfirm?.title || ''}
+        description={pendingConfirm?.description || ''}
+        details={pendingConfirm?.details}
+        confirmLabel={pendingConfirm?.confirmLabel || 'Confirm'}
+        variant={pendingConfirm?.variant || 'danger'}
+        busy={confirmBusy}
+        onCancel={() => {
+          if (!confirmBusy) setPendingConfirm(null);
+        }}
+        onConfirm={async () => {
+          if (!pendingConfirm) return;
+          setConfirmBusy(true);
+          try {
+            await pendingConfirm.action();
+            setPendingConfirm(null);
+          } catch (err) {
+            notify(err instanceof Error ? err.message : 'Action failed.', true);
+          } finally {
+            setConfirmBusy(false);
+          }
+        }}
+      />
     </div>
   );
 }

@@ -1,6 +1,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import crypto from 'node:crypto';
 import express from 'express';
+import multer from 'multer';
 import { createServer as createViteServer } from 'vite';
 import { GoogleGenAI, Type, type Schema } from '@google/genai';
 import dotenv from 'dotenv';
@@ -11,10 +13,276 @@ import {
   type DesignAiFieldKey,
 } from './src/utils/aiAutoFillLogic';
 import { isEditorialRetouchCategory } from './src/utils/portfolioLogic';
+import {
+  ALLOWED_IMAGE_EXTENSIONS,
+  ALLOWED_VIDEO_EXTENSIONS,
+  DEFAULT_MEDIA_UPLOAD_LIMITS,
+  isValidMediaStorageKey,
+  validateDeviceMediaFile,
+  verifyMediaMagicBytes,
+  type MediaUploadLimits,
+} from './src/utils/mediaValidation';
 
 dotenv.config();
 
 const PORT = 3000;
+
+function resolveMediaLimits(): MediaUploadLimits {
+  const imgMb = Number(process.env.MEDIA_MAX_IMAGE_MB);
+  const vidMb = Number(process.env.MEDIA_MAX_VIDEO_MB);
+  return {
+    maxImageBytes:
+      Number.isFinite(imgMb) && imgMb >= 1 && imgMb <= 100
+        ? Math.round(imgMb * 1024 * 1024)
+        : DEFAULT_MEDIA_UPLOAD_LIMITS.maxImageBytes,
+    maxVideoBytes:
+      Number.isFinite(vidMb) && vidMb >= 1 && vidMb <= 500
+        ? Math.round(vidMb * 1024 * 1024)
+        : DEFAULT_MEDIA_UPLOAD_LIMITS.maxVideoBytes,
+  };
+}
+
+const MEDIA_LIMITS = resolveMediaLimits();
+const MEDIA_STORAGE_DIR = path.resolve(process.cwd(), '.media-storage');
+const MEDIA_TMP_DIR = path.join(MEDIA_STORAGE_DIR, '.tmp');
+fs.mkdirSync(MEDIA_STORAGE_DIR, { recursive: true });
+fs.mkdirSync(MEDIA_TMP_DIR, { recursive: true });
+
+const FIREBASE_CONFIG = JSON.parse(
+  fs.readFileSync(path.resolve(process.cwd(), 'firebase-applet-config.json'), 'utf8'),
+) as { projectId?: string };
+const FIREBASE_PROJECT_ID = FIREBASE_CONFIG.projectId || 'custom-server-00w9t';
+const PRIMARY_ADMIN_EMAIL = (
+  process.env.VITE_ADMIN_EMAIL || 'malaymaniyar2020@gmail.com'
+)
+  .trim()
+  .toLowerCase();
+
+const GOOGLE_JWKS_URL =
+  'https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com';
+
+interface CachedJwks {
+  keysByKid: Map<string, crypto.JsonWebKey>;
+  expiresAt: number;
+}
+
+let cachedJwks: CachedJwks | null = null;
+
+function decodeBase64Url(input: string): Buffer {
+  const normalized = input.replace(/-/g, '+').replace(/_/g, '/');
+  const pad = normalized.length % 4;
+  const padded = pad === 0 ? normalized : normalized + '='.repeat(4 - pad);
+  return Buffer.from(padded, 'base64');
+}
+
+async function fetchGoogleJwk(kid: string, forceRefresh = false): Promise<crypto.JsonWebKey | null> {
+  const now = Date.now();
+  if (!forceRefresh && cachedJwks && now < cachedJwks.expiresAt) {
+    const existing = cachedJwks.keysByKid.get(kid);
+    if (existing) return existing;
+  }
+
+  const response = await fetch(GOOGLE_JWKS_URL, {
+    signal: AbortSignal.timeout(5000),
+    headers: { Accept: 'application/json' },
+  });
+  if (!response.ok) {
+    throw new Error('Failed to fetch Firebase token signing keys.');
+  }
+
+  const cacheControl = response.headers.get('cache-control') || '';
+  const maxAgeMatch = cacheControl.match(/max-age=(\d+)/i);
+  const ttlSeconds = maxAgeMatch ? Math.min(3600, Math.max(60, Number(maxAgeMatch[1]))) : 1800;
+
+  const payload = (await response.json()) as {
+    keys?: Array<crypto.JsonWebKey & { kid?: string }>;
+  };
+  const keysByKid = new Map<string, crypto.JsonWebKey>();
+  for (const key of payload.keys || []) {
+    if (key.kid) {
+      keysByKid.set(key.kid, key);
+    }
+  }
+
+  cachedJwks = {
+    keysByKid,
+    expiresAt: Date.now() + ttlSeconds * 1000,
+  };
+
+  return keysByKid.get(kid) || null;
+}
+
+interface VerifiedAdminClaims {
+  uid: string;
+  email: string;
+}
+
+async function verifyFirebaseAdminToken(token: string): Promise<VerifiedAdminClaims> {
+  const parts = token.split('.');
+  if (parts.length !== 3) {
+    throw new Error('Malformed authentication token.');
+  }
+  const [headerB64, payloadB64, sigB64] = parts;
+  const header = JSON.parse(decodeBase64Url(headerB64).toString('utf8')) as {
+    alg?: string;
+    kid?: string;
+  };
+  if (header.alg !== 'RS256' || !header.kid) {
+    throw new Error('Unsupported token signing algorithm.');
+  }
+
+  let jwk = await fetchGoogleJwk(header.kid, false);
+  if (!jwk) {
+    jwk = await fetchGoogleJwk(header.kid, true);
+  }
+  if (!jwk) {
+    throw new Error('Unknown token signing key.');
+  }
+
+  const publicKey = crypto.createPublicKey({ key: jwk, format: 'jwk' });
+  const signingInput = Buffer.from(`${headerB64}.${payloadB64}`, 'utf8');
+  const signature = decodeBase64Url(sigB64);
+
+  const isSignatureValid = crypto.verify('RSA-SHA256', signingInput, publicKey, signature);
+  if (!isSignatureValid) {
+    throw new Error('Invalid token signature.');
+  }
+
+  const claims = JSON.parse(decodeBase64Url(payloadB64).toString('utf8')) as {
+    aud?: string;
+    iss?: string;
+    sub?: string;
+    exp?: number;
+    iat?: number;
+    email?: string;
+    email_verified?: boolean;
+  };
+
+  const nowSeconds = Math.floor(Date.now() / 1000);
+  if (claims.aud !== FIREBASE_PROJECT_ID) {
+    throw new Error('Invalid Firebase project audience.');
+  }
+  if (claims.iss !== `https://securetoken.google.com/${FIREBASE_PROJECT_ID}`) {
+    throw new Error('Invalid Firebase token issuer.');
+  }
+  if (typeof claims.sub !== 'string' || !claims.sub.trim()) {
+    throw new Error('Missing token subject.');
+  }
+  if (typeof claims.exp !== 'number' || claims.exp <= nowSeconds - 30) {
+    throw new Error('Session token has expired. Please retry.');
+  }
+  if (typeof claims.iat === 'number' && claims.iat > nowSeconds + 300) {
+    throw new Error('Token issued-at timestamp is invalid.');
+  }
+  if (claims.email_verified !== true) {
+    throw new Error('Verified email required for studio uploads.');
+  }
+  const normalizedEmail = typeof claims.email === 'string' ? claims.email.trim().toLowerCase() : '';
+  if (!normalizedEmail || normalizedEmail !== PRIMARY_ADMIN_EMAIL) {
+    throw new Error('Admin privileges required for media uploads.');
+  }
+
+  return {
+    uid: claims.sub,
+    email: claims.email!.trim(),
+  };
+}
+
+interface AuthenticatedRequest extends express.Request {
+  adminUser?: VerifiedAdminClaims;
+}
+
+async function requireAdminApiAuth(
+  req: AuthenticatedRequest,
+  res: express.Response,
+  next: express.NextFunction,
+) {
+  const authHeader = req.headers.authorization || '';
+  const match = authHeader.match(/^Bearer\s+(.+)$/i);
+  if (!match?.[1]) {
+    res.status(401).json({ error: 'Authentication required. Sign in to Admin Studio first.' });
+    return;
+  }
+
+  try {
+    const claims = await verifyFirebaseAdminToken(match[1].trim());
+    req.adminUser = claims;
+    next();
+  } catch (error) {
+    const message = error instanceof Error ? error.message : 'Unauthorized request.';
+    const status = message.toLowerCase().includes('admin privileges') ? 403 : 401;
+    res.status(status).json({ error: message });
+  }
+}
+
+const mediaRateWindowMap = new Map<string, number[]>();
+
+function mediaMutationRateLimiter(
+  req: express.Request,
+  res: express.Response,
+  next: express.NextFunction,
+) {
+  const key = req.ip || 'local';
+  const now = Date.now();
+  const windowMs = 5 * 60 * 1000;
+  const maxRequests = 40;
+  const recent = (mediaRateWindowMap.get(key) || []).filter((ts) => now - ts < windowMs);
+  if (recent.length >= maxRequests) {
+    res.status(429).json({ error: 'Too many media uploads in a short window. Wait a minute and retry.' });
+    return;
+  }
+  recent.push(now);
+  mediaRateWindowMap.set(key, recent);
+  next();
+}
+
+function getMimeTypeForStorageKey(storageKey: string): string {
+  const ext = path.extname(storageKey).toLowerCase();
+  switch (ext) {
+    case '.jpg':
+    case '.jpeg':
+      return 'image/jpeg';
+    case '.png':
+      return 'image/png';
+    case '.webp':
+      return 'image/webp';
+    case '.gif':
+      return 'image/gif';
+    case '.mp4':
+      return 'video/mp4';
+    case '.mov':
+      return 'video/quicktime';
+    case '.webm':
+      return 'video/webm';
+    default:
+      return 'application/octet-stream';
+  }
+}
+
+function safeUnlink(filePath: string) {
+  try {
+    if (filePath && fs.existsSync(filePath)) {
+      fs.unlinkSync(filePath);
+    }
+  } catch {
+    // Ignore cleanup errors
+  }
+}
+
+const mediaUploadMiddleware = multer({
+  storage: multer.diskStorage({
+    destination: (_req, _file, cb) => {
+      cb(null, MEDIA_TMP_DIR);
+    },
+    filename: (_req, _file, cb) => {
+      cb(null, `upload-${Date.now()}-${crypto.randomBytes(8).toString('hex')}.tmp`);
+    },
+  }),
+  limits: {
+    fileSize: Math.max(MEDIA_LIMITS.maxImageBytes, MEDIA_LIMITS.maxVideoBytes),
+    files: 1,
+  },
+});
 
 interface InlineImagePart {
   inlineData: {
@@ -39,7 +307,32 @@ async function resolveImagePart(imageUrl?: string): Promise<InlineImagePart | nu
     };
   }
 
-  // 2. Local project asset (/src/assets/... or /assets/images/... or /assets/aistudio/...)
+  // 2. Uploaded device media file stored in confined .media-storage/
+  if (trimmed.startsWith('/api/media/file/')) {
+    try {
+      const storageKey = decodeURIComponent(trimmed.slice('/api/media/file/'.length).split('?')[0]);
+      if (!isValidMediaStorageKey(storageKey)) return null;
+      const fullPath = path.resolve(MEDIA_STORAGE_DIR, storageKey);
+      if (!fullPath.startsWith(MEDIA_STORAGE_DIR + path.sep) || !fs.existsSync(fullPath)) {
+        return null;
+      }
+      const stat = fs.statSync(fullPath);
+      if (!stat.isFile() || stat.size > MEDIA_LIMITS.maxImageBytes) return null;
+      const mimeType = getMimeTypeForStorageKey(storageKey);
+      if (!mimeType.startsWith('image/')) return null;
+      const buffer = fs.readFileSync(fullPath);
+      return {
+        inlineData: {
+          mimeType,
+          data: buffer.toString('base64'),
+        },
+      };
+    } catch {
+      return null;
+    }
+  }
+
+  // 3. Local project asset (/src/assets/... or /assets/images/... or /assets/aistudio/...)
   if (trimmed.startsWith('/')) {
     try {
       const cleanRel = trimmed.split('?')[0].replace(/^\//, '');
@@ -57,7 +350,9 @@ async function resolveImagePart(imageUrl?: string): Promise<InlineImagePart | nu
               ? 'image/png'
               : ext === '.webp'
                 ? 'image/webp'
-                : 'image/jpeg';
+                : ext === '.gif'
+                  ? 'image/gif'
+                  : 'image/jpeg';
           return {
             inlineData: {
               mimeType,
@@ -287,6 +582,225 @@ async function startServer() {
   // Serve high-resolution portfolio images directly in both dev and production
   app.use('/assets/images', express.static(path.join(process.cwd(), 'public/assets/images')));
   app.use('/src/assets/images', express.static(path.join(process.cwd(), 'src/assets/images')));
+
+  // Device upload limits & configuration discovery endpoint
+  app.get('/api/media/config', (_req, res) => {
+    res.json({
+      limits: MEDIA_LIMITS,
+      allowedImageExtensions: ALLOWED_IMAGE_EXTENSIONS,
+      allowedVideoExtensions: ALLOWED_VIDEO_EXTENSIONS,
+    });
+  });
+
+  // Upload image or video manually from the administrator's device
+  app.post(
+    '/api/media/upload',
+    mediaMutationRateLimiter,
+    requireAdminApiAuth,
+    (req: AuthenticatedRequest, res: express.Response) => {
+      mediaUploadMiddleware.single('file')(req, res, (uploadErr: unknown) => {
+        if (uploadErr) {
+          if (uploadErr instanceof multer.MulterError && uploadErr.code === 'LIMIT_FILE_SIZE') {
+            res.status(413).json({
+              error: `File exceeds the maximum server upload limit (${Math.round(
+                MEDIA_LIMITS.maxVideoBytes / (1024 * 1024),
+              )} MB video / ${Math.round(MEDIA_LIMITS.maxImageBytes / (1024 * 1024))} MB image).`,
+            });
+            return;
+          }
+          res.status(400).json({
+            error: uploadErr instanceof Error ? uploadErr.message : 'Upload failed.',
+          });
+          return;
+        }
+
+        const file = req.file;
+        if (!file) {
+          res.status(400).json({ error: 'No media file received. Attach a file in the "file" field.' });
+          return;
+        }
+
+        const tmpPath = file.path;
+        try {
+          const expectedKindRaw = String(req.body?.expectedKind || req.query?.expectedKind || 'any');
+          const expectedKind =
+            expectedKindRaw === 'image' || expectedKindRaw === 'video' ? expectedKindRaw : 'any';
+
+          const validation = validateDeviceMediaFile(
+            {
+              name: file.originalname,
+              type: file.mimetype,
+              size: file.size,
+            },
+            { expectedKind, limits: MEDIA_LIMITS },
+          );
+
+          if (!validation.ok || !validation.kind || !validation.mimeType || !validation.extension) {
+            safeUnlink(tmpPath);
+            res.status(400).json({ error: validation.reason || 'Unsupported media file.' });
+            return;
+          }
+
+          const headerBuf = Buffer.alloc(32);
+          const fd = fs.openSync(tmpPath, 'r');
+          try {
+            fs.readSync(fd, headerBuf, 0, 32, 0);
+          } finally {
+            fs.closeSync(fd);
+          }
+
+          if (!verifyMediaMagicBytes(headerBuf, validation.kind, validation.mimeType)) {
+            safeUnlink(tmpPath);
+            res.status(400).json({
+              error:
+                'Uploaded file contents do not match its image/video header. Rejected for security.',
+            });
+            return;
+          }
+
+          const storageKey = `${validation.kind}-${Date.now()}-${crypto
+            .randomBytes(6)
+            .toString('hex')}${validation.extension}`;
+
+          if (!isValidMediaStorageKey(storageKey)) {
+            safeUnlink(tmpPath);
+            res.status(500).json({ error: 'Could not allocate safe storage key.' });
+            return;
+          }
+
+          const finalPath = path.resolve(MEDIA_STORAGE_DIR, storageKey);
+          if (!finalPath.startsWith(MEDIA_STORAGE_DIR + path.sep)) {
+            safeUnlink(tmpPath);
+            res.status(400).json({ error: 'Invalid destination path.' });
+            return;
+          }
+
+          fs.renameSync(tmpPath, finalPath);
+
+          res.json({
+            ok: true,
+            media: {
+              kind: validation.kind,
+              url: `/api/media/file/${storageKey}`,
+              storageKey,
+              mimeType: validation.mimeType,
+              extension: validation.extension,
+              sizeBytes: file.size,
+              originalName: file.originalname.slice(0, 200),
+              uploadedByUid: req.adminUser?.uid || '',
+              uploadedByEmail: req.adminUser?.email || '',
+            },
+          });
+        } catch (err) {
+          safeUnlink(tmpPath);
+          res.status(500).json({
+            error: err instanceof Error ? err.message : 'Could not store uploaded media file.',
+          });
+        }
+      });
+    },
+  );
+
+  // Stream stored images and videos with HTTP 206 byte-range support
+  app.get('/api/media/file/:storageKey', (req, res) => {
+    const rawKey = String(req.params.storageKey || '');
+    if (!isValidMediaStorageKey(rawKey)) {
+      res.status(400).json({ error: 'Invalid media file identifier.' });
+      return;
+    }
+
+    const filePath = path.resolve(MEDIA_STORAGE_DIR, rawKey);
+    if (!filePath.startsWith(MEDIA_STORAGE_DIR + path.sep)) {
+      res.status(400).json({ error: 'Invalid media path.' });
+      return;
+    }
+
+    if (!fs.existsSync(filePath)) {
+      res.status(404).json({ error: 'Media file not found.' });
+      return;
+    }
+
+    const stat = fs.statSync(filePath);
+    if (!stat.isFile()) {
+      res.status(404).json({ error: 'Media file not found.' });
+      return;
+    }
+
+    const totalSize = stat.size;
+    const contentType = getMimeTypeForStorageKey(rawKey);
+    const baseHeaders: Record<string, string | number> = {
+      'Content-Type': contentType,
+      'Accept-Ranges': 'bytes',
+      'X-Content-Type-Options': 'nosniff',
+      'Cache-Control': 'public, max-age=31536000, immutable',
+      'Content-Disposition': 'inline',
+    };
+
+    const rangeHeader = req.headers.range;
+    if (rangeHeader) {
+      const match = rangeHeader.match(/^bytes=(\d*)-(\d*)$/);
+      if (!match) {
+        res.status(416).set('Content-Range', `bytes */${totalSize}`).end();
+        return;
+      }
+
+      let start = match[1] ? Number(match[1]) : 0;
+      let end = match[2] ? Number(match[2]) : totalSize - 1;
+
+      if (!match[1] && match[2]) {
+        const suffixLength = Number(match[2]);
+        start = Math.max(0, totalSize - suffixLength);
+        end = totalSize - 1;
+      }
+
+      if (!Number.isFinite(start) || !Number.isFinite(end) || start > end || start >= totalSize) {
+        res.status(416).set('Content-Range', `bytes */${totalSize}`).end();
+        return;
+      }
+
+      end = Math.min(end, totalSize - 1);
+      const chunkSize = end - start + 1;
+      res.writeHead(206, {
+        ...baseHeaders,
+        'Content-Range': `bytes ${start}-${end}/${totalSize}`,
+        'Content-Length': chunkSize,
+      });
+      fs.createReadStream(filePath, { start, end }).pipe(res);
+      return;
+    }
+
+    res.writeHead(200, {
+      ...baseHeaders,
+      'Content-Length': totalSize,
+    });
+    fs.createReadStream(filePath).pipe(res);
+  });
+
+  // Delete an uploaded device media binary (admin-authenticated)
+  app.delete(
+    '/api/media/file/:storageKey',
+    mediaMutationRateLimiter,
+    requireAdminApiAuth,
+    (req, res) => {
+      const rawKey = String(req.params.storageKey || '');
+      if (!isValidMediaStorageKey(rawKey)) {
+        res.status(400).json({ error: 'Invalid media file identifier.' });
+        return;
+      }
+
+      const filePath = path.resolve(MEDIA_STORAGE_DIR, rawKey);
+      if (!filePath.startsWith(MEDIA_STORAGE_DIR + path.sep)) {
+        res.status(400).json({ error: 'Invalid media path.' });
+        return;
+      }
+
+      const existed = fs.existsSync(filePath);
+      if (existed) {
+        safeUnlink(filePath);
+      }
+      res.json({ ok: true, deleted: existed });
+    },
+  );
 
   app.post('/api/ai/project-details', async (req, res) => {
     try {

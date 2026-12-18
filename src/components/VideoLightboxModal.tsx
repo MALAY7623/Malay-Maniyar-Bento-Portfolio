@@ -16,6 +16,7 @@ export function VideoLightboxModal({ reel, onClose, onStartProject }: VideoLight
   const [isPlaying, setIsPlaying] = useState(true);
   const [isMuted, setIsMuted] = useState(false);
   const [currentTime, setCurrentTime] = useState(0);
+  const [actualVideoDuration, setActualVideoDuration] = useState<number | null>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
 
   // Reset player state when opening a new reel
@@ -24,6 +25,7 @@ export function VideoLightboxModal({ reel, onClose, onStartProject }: VideoLight
     setIsPlaying(true);
     setCurrentTime(0);
     setIsMuted(false);
+    setActualVideoDuration(null);
   }, [reel]);
 
   // Escape key dismissal & body scroll lock
@@ -44,6 +46,10 @@ export function VideoLightboxModal({ reel, onClose, onStartProject }: VideoLight
       window.removeEventListener('keydown', handleKeyDown);
     };
   }, [reel, onClose]);
+
+  const effectiveDuration = reel
+    ? Math.max(1, actualVideoDuration ?? reel.durationSeconds)
+    : 1;
 
   // Simulated timeline playback when no external .mp4 is supplied yet
   useEffect(() => {
@@ -88,11 +94,11 @@ export function VideoLightboxModal({ reel, onClose, onStartProject }: VideoLight
     }
   };
 
-  const progressPercent = reel ? Math.min(100, (currentTime / Math.max(1, reel.durationSeconds)) * 100) : 0;
+  const progressPercent = reel ? Math.min(100, (currentTime / effectiveDuration) * 100) : 0;
   const activeBeatIndex = reel
     ? Math.min(
         reel.editingBreakdown.length - 1,
-        Math.floor((currentTime / Math.max(1, reel.durationSeconds)) * reel.editingBreakdown.length),
+        Math.floor((currentTime / effectiveDuration) * reel.editingBreakdown.length),
       )
     : 0;
 
@@ -126,7 +132,7 @@ export function VideoLightboxModal({ reel, onClose, onStartProject }: VideoLight
                   <span aria-hidden="true">·</span>
                   <span>{reel.client}</span>
                   <span aria-hidden="true">·</span>
-                  <span className="font-mono tabular-nums">{formatDuration(reel.durationSeconds)}</span>
+                  <span className="font-mono tabular-nums">{formatDuration(effectiveDuration)}</span>
                 </div>
                 <h2
                   id="video-theater-title"
@@ -164,6 +170,12 @@ export function VideoLightboxModal({ reel, onClose, onStartProject }: VideoLight
                       poster={reel.thumbnailUrl}
                       playsInline
                       loop
+                      onLoadedMetadata={(e) => {
+                        const dur = e.currentTarget.duration;
+                        if (Number.isFinite(dur) && dur > 0) {
+                          setActualVideoDuration(dur);
+                        }
+                      }}
                       onTimeUpdate={(e) => setCurrentTime(e.currentTarget.currentTime)}
                       className="w-full h-full object-cover"
                     />
@@ -188,7 +200,7 @@ export function VideoLightboxModal({ reel, onClose, onStartProject }: VideoLight
                   <div className="absolute top-3.5 left-3.5 right-3.5 flex items-center justify-between text-[11px] font-mono tabular-nums text-white/85">
                     <span>{isPlaying ? 'Playing Preview' : 'Paused'}</span>
                     <span>
-                      {formatDuration(currentTime)} / {formatDuration(reel.durationSeconds)}
+                      {formatDuration(currentTime)} / {formatDuration(effectiveDuration)}
                     </span>
                   </div>
 
@@ -204,7 +216,7 @@ export function VideoLightboxModal({ reel, onClose, onStartProject }: VideoLight
                     <input
                       type="range"
                       min={0}
-                      max={reel.durationSeconds}
+                      max={effectiveDuration}
                       step={0.25}
                       value={currentTime}
                       onChange={handleScrub}

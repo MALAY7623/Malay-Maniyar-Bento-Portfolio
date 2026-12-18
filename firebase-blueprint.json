@@ -29,6 +29,10 @@
           "type": "object",
           "description": "Before/After interactive retouching study metadata and image."
         },
+        "deletedDefaultDesignIds": {
+          "type": "array",
+          "description": "Optional list of built-in default design project IDs explicitly deleted by the admin."
+        },
         "updatedAt": {
           "type": "string",
           "format": "date-time",
@@ -36,6 +40,96 @@
         }
       },
       "required": ["theme", "profile", "hero", "showreel", "sections", "retouching", "updatedAt"]
+    },
+    "MediaItem": {
+      "title": "MediaItem",
+      "description": "Uploaded device image or video asset stored cleanly with server playback URL and metadata.",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": ["image", "video"]
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 140
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 600
+        },
+        "tags": {
+          "type": "array"
+        },
+        "url": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 500
+        },
+        "storageKey": {
+          "type": "string",
+          "minLength": 12,
+          "maxLength": 104
+        },
+        "mimeType": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 64
+        },
+        "extension": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 8
+        },
+        "sizeBytes": {
+          "type": "number"
+        },
+        "width": {
+          "type": "number"
+        },
+        "height": {
+          "type": "number"
+        },
+        "durationSeconds": {
+          "type": "number"
+        },
+        "originalName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "usedIn": {
+          "type": "array"
+        },
+        "uploadedByUid": {
+          "type": "string"
+        },
+        "uploadedByEmail": {
+          "type": "string",
+          "format": "email"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "kind",
+        "title",
+        "description",
+        "tags",
+        "url",
+        "storageKey",
+        "mimeType",
+        "extension",
+        "sizeBytes",
+        "originalName",
+        "usedIn",
+        "uploadedByUid",
+        "uploadedByEmail",
+        "createdAt"
+      ]
     },
     "UgcReel": {
       "title": "UgcReel",
@@ -390,6 +484,10 @@
     "/site_config/{configId}": {
       "schema": { "$ref": "#/entities/SiteConfig" },
       "description": "Global site configuration document (`main`) holding theme colors, profile, hero, showreel, section copy, and retouching showcase."
+    },
+    "/media_library/{mediaId}": {
+      "schema": { "$ref": "#/entities/MediaItem" },
+      "description": "Admin-managed uploaded device image and video asset registry."
     },
     "/ugc_reels/{reelId}": {
       "schema": { "$ref": "#/entities/UgcReel" },
